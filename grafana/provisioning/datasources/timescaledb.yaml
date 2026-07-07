@@ -1,0 +1,17 @@
+apiVersion: 1
+
+datasources:
+  - name: TimescaleDB
+    uid: rungap-timescaledb
+    type: postgres
+    access: proxy
+    url: ${DS_DB_HOST}
+    user: ${DS_DB_USER}
+    database: ${DS_DB_NAME}
+    isDefault: true
+    jsonData:
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: true
+    secureJsonData:
+      password: ${DS_DB_PASSWORD}

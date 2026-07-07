@@ -1,0 +1,20 @@
+# Local environment / secrets
+.env
+
+# Local raw archive (when using disk backend)
+/data/
+raw/
+
+# Build output
+/rungap-webhook
+/bin/
+*.exe
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+
+# Sample data you drop in for local testing
+/testdata/*.fit
+/testdata/*.json

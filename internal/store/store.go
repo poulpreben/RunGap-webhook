@@ -1,0 +1,143 @@
+// Package store persists parsed activities and samples into TimescaleDB.
+package store
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/poulpreben/rungap-webhook/internal/fitparse"
+)
+
+//go:embed schema.sql
+var schemaSQL string
+
+type Store struct {
+	pool *pgxpool.Pool
+}
+
+func New(ctx context.Context, databaseURL string) (*Store, error) {
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("connect: %w", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("ping: %w", err)
+	}
+	return &Store{pool: pool}, nil
+}
+
+func (s *Store) Close() { s.pool.Close() }
+
+// Ping verifies database connectivity (used by the health endpoint).
+func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
+
+// Migrate applies the idempotent schema.
+func (s *Store) Migrate(ctx context.Context) error {
+	if _, err := s.pool.Exec(ctx, schemaSQL); err != nil {
+		return fmt.Errorf("apply schema: %w", err)
+	}
+	return nil
+}
+
+// ErrDuplicate is returned by InsertActivity when the FIT hash already exists.
+var ErrDuplicate = errors.New("activity already ingested")
+
+// ActivityRow bundles a parsed activity with the archival/dedup metadata needed
+// to persist it.
+type ActivityRow struct {
+	FitSHA256  string
+	Source     *string
+	RawFitURI  string
+	RawMetaURI string
+	Metadata   []byte // raw JSON, may be nil
+	Activity   fitparse.Activity
+}
+
+// InsertActivity writes the summary row and all of its samples in one
+// transaction. Returns ErrDuplicate if this FIT file was already ingested.
+func (s *Store) InsertActivity(ctx context.Context, row ActivityRow) (activityID int64, err error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	a := row.Activity
+	err = tx.QueryRow(ctx, `
+		INSERT INTO activities (
+			fit_sha256, source, sport, sub_sport, start_time, end_time,
+			elapsed_s, moving_s, distance_m, calories,
+			avg_hr, max_hr, avg_power, max_power, avg_cadence,
+			avg_speed_ms, max_speed_ms, ascent_m, descent_m,
+			raw_fit_uri, raw_meta_uri, metadata
+		) VALUES (
+			$1,$2,$3,$4,$5,$6,
+			$7,$8,$9,$10,
+			$11,$12,$13,$14,$15,
+			$16,$17,$18,$19,
+			$20,$21,$22
+		)
+		ON CONFLICT (fit_sha256) DO NOTHING
+		RETURNING id`,
+		row.FitSHA256, row.Source, nullStr(a.Sport), nullStr(a.SubSport),
+		nullTime(a.StartTime), nullTime(a.EndTime),
+		a.ElapsedSec, a.MovingSec, a.DistanceM, a.Calories,
+		a.AvgHR, a.MaxHR, a.AvgPower, a.MaxPower, a.AvgCadence,
+		a.AvgSpeedMS, a.MaxSpeedMS, a.AscentM, a.DescentM,
+		nullStr(row.RawFitURI), nullStr(row.RawMetaURI), row.Metadata,
+	).Scan(&activityID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrDuplicate
+	}
+	if err != nil {
+		return 0, fmt.Errorf("insert activity: %w", err)
+	}
+
+	if len(a.Samples) > 0 {
+		rows := make([][]any, 0, len(a.Samples))
+		for _, sm := range a.Samples {
+			if sm.Time.IsZero() {
+				continue
+			}
+			rows = append(rows, []any{
+				sm.Time, activityID, sm.Lat, sm.Lng, sm.AltitudeM, sm.DistanceM,
+				sm.HR, sm.Cadence, sm.Power, sm.SpeedMS, sm.TemperatureC,
+			})
+		}
+		_, err = tx.CopyFrom(ctx,
+			pgx.Identifier{"samples"},
+			[]string{"time", "activity_id", "lat", "lng", "altitude_m", "distance_m",
+				"hr", "cadence", "power", "speed_ms", "temperature"},
+			pgx.CopyFromRows(rows),
+		)
+		if err != nil {
+			return 0, fmt.Errorf("copy samples: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("commit: %w", err)
+	}
+	return activityID, nil
+}
+
+func nullStr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func nullTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t
+}

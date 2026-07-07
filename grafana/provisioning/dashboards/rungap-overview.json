@@ -1,0 +1,140 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "graphTooltip": 0,
+  "time": { "from": "now-90d", "to": "now" },
+  "timezone": "browser",
+  "title": "RunGap Fitness Overview",
+  "uid": "rungap-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "templating": {
+    "list": [
+      {
+        "name": "activity",
+        "label": "Activity",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
+        "refresh": 2,
+        "sort": 0,
+        "query": "SELECT to_char(start_time, 'YYYY-MM-DD HH24:MI') || '  ' || COALESCE(sport,'?') AS __text, id AS __value FROM activities ORDER BY start_time DESC LIMIT 200"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Workouts (range)",
+      "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) AS \"Workouts\" FROM activities WHERE $__timeFilter(start_time)"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Distance (km, range)",
+      "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "lengthkm", "decimals": 1 } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(sum(distance_m),0)/1000.0 AS \"Distance\" FROM activities WHERE $__timeFilter(start_time)"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Moving time (h, range)",
+      "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "h", "decimals": 1 } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(sum(moving_s),0)/3600.0 AS \"Moving hours\" FROM activities WHERE $__timeFilter(start_time)"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Weekly distance (km)",
+      "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "fieldConfig": { "defaults": { "unit": "lengthkm", "custom": { "drawStyle": "bars", "fillOpacity": 60 } } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(start_time, '1w'), sum(distance_m)/1000.0 AS \"km\" FROM activities WHERE $__timeFilter(start_time) GROUP BY 1 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Weekly moving time (h)",
+      "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "fieldConfig": { "defaults": { "unit": "h", "custom": { "drawStyle": "bars", "fillOpacity": 60 } } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroupAlias(start_time, '1w'), sum(moving_s)/3600.0 AS \"hours\" FROM activities WHERE $__timeFilter(start_time) GROUP BY 1 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Recent activities",
+      "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 12 },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT start_time AS \"Start\", sport AS \"Sport\", source AS \"Source\", round((distance_m/1000.0)::numeric,2) AS \"km\", round((moving_s/60.0)::numeric,1) AS \"min\", avg_hr AS \"Avg HR\", avg_power AS \"Avg W\", calories AS \"kcal\" FROM activities WHERE $__timeFilter(start_time) ORDER BY start_time DESC LIMIT 100"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Selected activity: HR / Power / Cadence",
+      "description": "Uses the Activity dropdown. Per-second samples for one workout. Tip: pick an activity, then use the time picker to zoom to that day.",
+      "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 22 },
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 10 } } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT time AS \"time\", hr AS \"HR (bpm)\", power AS \"Power (W)\", cadence AS \"Cadence (rpm)\" FROM samples WHERE activity_id = $activity ORDER BY time"
+        }
+      ]
+    }
+  ]
+}
