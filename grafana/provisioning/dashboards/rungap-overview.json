@@ -75,32 +75,34 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Weekly distance (km)",
+      "title": "Weekly distance by sport (km)",
       "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
-      "fieldConfig": { "defaults": { "unit": "lengthkm", "custom": { "drawStyle": "bars", "fillOpacity": 60 } } },
+      "fieldConfig": { "defaults": { "unit": "lengthkm", "custom": { "drawStyle": "bars", "fillOpacity": 60, "stacking": { "mode": "normal", "group": "A" } } } },
+      "options": { "tooltip": { "mode": "multi" } },
       "targets": [
         {
           "refId": "A",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(start_time, '1w'), sum(distance_m)/1000.0 AS \"km\" FROM activities WHERE $__timeFilter(start_time) GROUP BY 1 ORDER BY 1"
+          "rawSql": "SELECT $__timeGroupAlias(start_time, '1w'), COALESCE(sport,'other') AS metric, sum(distance_m)/1000.0 AS \"km\" FROM activities WHERE $__timeFilter(start_time) GROUP BY 1, 2 ORDER BY 1"
         }
       ]
     },
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Weekly moving time (h)",
+      "title": "Weekly moving time by sport (h)",
       "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
-      "fieldConfig": { "defaults": { "unit": "h", "custom": { "drawStyle": "bars", "fillOpacity": 60 } } },
+      "fieldConfig": { "defaults": { "unit": "h", "custom": { "drawStyle": "bars", "fillOpacity": 60, "stacking": { "mode": "normal", "group": "A" } } } },
+      "options": { "tooltip": { "mode": "multi" } },
       "targets": [
         {
           "refId": "A",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(start_time, '1w'), sum(moving_s)/3600.0 AS \"hours\" FROM activities WHERE $__timeFilter(start_time) GROUP BY 1 ORDER BY 1"
+          "rawSql": "SELECT $__timeGroupAlias(start_time, '1w'), COALESCE(sport,'other') AS metric, sum(moving_s)/3600.0 AS \"hours\" FROM activities WHERE $__timeFilter(start_time) GROUP BY 1, 2 ORDER BY 1"
         }
       ]
     },
@@ -108,31 +110,64 @@
       "id": 6,
       "type": "table",
       "title": "Recent activities",
+      "description": "Click a row to select that activity in the detail panel below.",
       "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
       "gridPos": { "h": 10, "w": 24, "x": 0, "y": 12 },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "id" },
+            "properties": [{ "id": "custom.hidden", "value": true }]
+          },
+          {
+            "matcher": { "id": "byRegexp", "options": "^(Start|Sport|km|min)$" },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Select activity",
+                    "url": "/d/rungap-overview?var-activity=${__data.fields.id}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
       "targets": [
         {
           "refId": "A",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT start_time AS \"Start\", sport AS \"Sport\", source AS \"Source\", round((distance_m/1000.0)::numeric,2) AS \"km\", round((moving_s/60.0)::numeric,1) AS \"min\", avg_hr AS \"Avg HR\", avg_power AS \"Avg W\", calories AS \"kcal\" FROM activities WHERE $__timeFilter(start_time) ORDER BY start_time DESC LIMIT 100"
+          "rawSql": "SELECT id, start_time AS \"Start\", sport AS \"Sport\", source AS \"Source\", round((distance_m/1000.0)::numeric,2) AS \"km\", round((moving_s/60.0)::numeric,1) AS \"min\", avg_hr AS \"Avg HR\", avg_power AS \"Avg W\", calories AS \"kcal\" FROM activities WHERE $__timeFilter(start_time) ORDER BY start_time DESC LIMIT 100"
         }
       ]
     },
     {
       "id": 7,
-      "type": "timeseries",
+      "type": "trend",
       "title": "Selected activity: HR / Power / Cadence",
-      "description": "Uses the Activity dropdown. Per-second samples for one workout. Tip: pick an activity, then use the time picker to zoom to that day.",
+      "description": "Uses the Activity dropdown. Per-second samples for one workout, spanning the activity's own start/end time regardless of the dashboard time range.",
       "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
       "gridPos": { "h": 9, "w": 24, "x": 0, "y": 22 },
-      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 10 } } },
+      "options": { "xField": "Time", "tooltip": { "mode": "multi" } },
+      "fieldConfig": {
+        "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 10 } },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Time" },
+            "properties": [{ "id": "unit", "value": "dateTimeAsLocal" }]
+          }
+        ]
+      },
       "targets": [
         {
           "refId": "A",
-          "format": "time_series",
+          "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT time AS \"time\", hr AS \"HR (bpm)\", power AS \"Power (W)\", cadence AS \"Cadence (rpm)\" FROM samples WHERE activity_id = $activity ORDER BY time"
+          "rawSql": "SELECT (EXTRACT(EPOCH FROM time) * 1000)::float8 AS \"Time\", hr AS \"HR (bpm)\", power AS \"Power (W)\", cadence AS \"Cadence (rpm)\" FROM samples WHERE activity_id = $activity ORDER BY time"
         }
       ]
     }

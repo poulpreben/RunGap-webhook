@@ -7,9 +7,9 @@ datasources:
     access: proxy
     url: ${DS_DB_HOST}
     user: ${DS_DB_USER}
-    database: ${DS_DB_NAME}
     isDefault: true
     jsonData:
+      database: ${DS_DB_NAME}
       sslmode: disable
       postgresVersion: 1600
       timescaledb: true
