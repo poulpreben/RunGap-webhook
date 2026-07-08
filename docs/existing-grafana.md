@@ -77,6 +77,18 @@ samples(
 )
 ```
 
+Two derived objects support the Training Load dashboard:
+
+```sql
+-- seconds spent at each integer heart rate, maintained at ingest
+activity_hr_seconds(activity_id, hr, seconds)
+
+-- one row per calendar day: TRIMP, ATL/CTL/TSB, A:C ratio, monotony,
+-- strain, injury risk, rest days, easy TRIMP
+-- (formulas: docs/algorithms.md)
+training_load(hr_max int, hr_rest int, sex text, tz text)
+```
+
 Example queries:
 
 ```sql
@@ -86,4 +98,8 @@ FROM activities GROUP BY wk ORDER BY wk;
 
 -- one workout's HR/power trace
 SELECT time, hr, power FROM samples WHERE activity_id = 42 ORDER BY time;
+
+-- current form
+SELECT * FROM training_load(185, 50, 'male', 'Europe/Copenhagen')
+ORDER BY day DESC LIMIT 1;
 ```

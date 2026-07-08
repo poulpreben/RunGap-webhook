@@ -18,3 +18,6 @@ raw/
 # Sample data you drop in for local testing
 /testdata/*.fit
 /testdata/*.json
+
+# Playwright MCP browser artifacts
+.playwright-mcp/

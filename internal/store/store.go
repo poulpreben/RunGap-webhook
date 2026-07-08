@@ -120,6 +120,30 @@ func (s *Store) InsertActivity(ctx context.Context, row ActivityRow) (activityID
 		if err != nil {
 			return 0, fmt.Errorf("copy samples: %w", err)
 		}
+
+		// Aggregate seconds-at-heart-rate so training-load queries don't have
+		// to rescan the samples hypertable (see activity_hr_seconds in schema.sql).
+		_, err = tx.Exec(ctx, `
+			WITH deltas AS (
+				SELECT s.hr,
+				       LEAST(COALESCE(EXTRACT(EPOCH FROM
+				           s.time - lag(s.time) OVER (ORDER BY s.time)
+				       ), 1), 30) AS dt_s
+				FROM samples s
+				WHERE s.activity_id = $1 AND s.hr IS NOT NULL
+			)
+			INSERT INTO activity_hr_seconds (activity_id, hr, seconds)
+			SELECT $1, hr, sum(dt_s) FROM deltas GROUP BY hr`,
+			activityID,
+		)
+		if err != nil {
+			return 0, fmt.Errorf("aggregate hr profile: %w", err)
+		}
+
+		// Extract fastest 5k/10k/... segments (see activity_best_efforts in schema.sql).
+		if _, err = tx.Exec(ctx, `SELECT compute_best_efforts($1)`, activityID); err != nil {
+			return 0, fmt.Errorf("compute best efforts: %w", err)
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {

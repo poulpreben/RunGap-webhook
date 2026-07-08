@@ -11,7 +11,7 @@ anything else — into one queryable place.
 ```
  RunGap ──POST multipart/form-data──▶  webhook (Go)
    (FIT + JSON, HMAC-SHA256)              │
-                                          ├─▶ MinIO / disk   (raw FIT + JSON, kept verbatim)
+                                          ├─▶ disk / S3      (raw FIT + JSON, kept verbatim)
                                           └─▶ TimescaleDB    (activities + samples)
                                                    │
                                               Grafana  ◀── dashboards
@@ -34,20 +34,30 @@ The service splits that into two tiers and stores both:
 | Summary | `activities` | one row per workout |
 | Time series | `samples` (TimescaleDB hypertable) | one row per second |
 
-The **raw FIT and JSON are always archived first** (to MinIO or disk) before
-parsing, so you can re-derive everything later as the parser improves — nothing
-is lost even if a file fails to parse.
+The **raw FIT and JSON are always archived first** (to `./data/raw` or S3)
+before parsing, so you can re-derive everything later as the parser improves —
+nothing is lost even if a file fails to parse.
 
-### Where this goes next (dashboard ideas)
+Two derived tables are maintained at ingest: `activity_hr_seconds` (seconds at
+each integer heart rate, powering fast training-load queries) and
+`activity_best_efforts` (fastest 5k/10k/15k/half/full segment per workout).
 
-The schema is built to support:
+### Dashboards
 
-- **Training load** — weekly/monthly volume by sport (starter dashboard
-  included), and a CTL/ATL/TSB "fitness/fatigue/form" chart once you settle on a
-  TSS definition.
-- **Per-workout drill-down** — HR, power, cadence, speed traces on one axis.
-- **HR & power zone distributions**, power curve / best efforts.
-- **GPS track** on a Grafana Geomap panel (lat/lng are stored per sample).
+Grafana comes pre-provisioned (folder *Fitness*) with three dashboards:
+
+- **RunGap Fitness Overview** — volume by sport, recent activities, and a
+  per-workout drill-down: summary stats, GPS route colored by heart rate, and
+  HR/power/cadence traces.
+- **RunGap Training Load** — daily TRIMP, fitness/fatigue/form (CTL/ATL/TSB),
+  acute:chronic workload ratio, monotony and strain.
+- **RunGap Shape & Prognosis** — effective VO2max trend, marathon shape, race
+  predictions from four models, training pace zones, and personal bests linked
+  to the underlying workouts.
+
+The formulas behind the derived metrics are documented in
+**[docs/algorithms.md](docs/algorithms.md)**. Set your max/resting HR in each
+dashboard's variable boxes for accurate numbers.
 
 ## Quick start (isolated stack)
 
@@ -60,17 +70,19 @@ cp .env.example .env
 podman compose up -d      # or: podman-compose up -d  /  docker compose up -d
 ```
 
-That brings up four services:
+That brings up three services, with all state in plain host directories under
+`./data/` (git-ignored):
 
 | Service | URL | Purpose |
 |---------|-----|---------|
 | webhook | http://localhost:8080/webhook | RunGap delivery endpoint |
 | Grafana | http://localhost:3000 | dashboards (admin/admin by default) |
-| MinIO console | http://localhost:9001 | browse the raw FIT/JSON archive |
 | TimescaleDB | localhost:5432 | database |
 
-Grafana comes pre-provisioned with the TimescaleDB datasource and a **RunGap
-Fitness Overview** dashboard (folder *Fitness*).
+Raw deliveries are archived to `./data/raw` by default. To archive to an
+S3-compatible bucket instead, set `STORAGE_BACKEND=s3` and the `S3_*` variables
+(remote bucket, no extra containers) — or use `compose-s3.yaml`, which bundles
+a local MinIO.
 
 Then point RunGap at your endpoint — see **[docs/rungap-setup.md](docs/rungap-setup.md)**.
 
@@ -89,9 +101,9 @@ All configuration is via environment variables (see `.env.example`):
 | `HMAC_HEADER` | `X-RunGap-HMAC-SHA256` | signature header name |
 | `WEBHOOK_PATH` | `/webhook` | delivery path |
 | `DATABASE_URL` | — | Postgres/TimescaleDB DSN |
-| `STORAGE_BACKEND` | `s3` | `s3` (MinIO/S3) or `disk` |
+| `STORAGE_BACKEND` | `disk` | `disk` or `s3` (remote bucket or MinIO via compose-s3.yaml) |
 | `STORAGE_DIR` | `/data/raw` | used when `STORAGE_BACKEND=disk` |
-| `S3_ENDPOINT` / `S3_BUCKET` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_USE_SSL` | — | object storage |
+| `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_USE_SSL` | — | object storage, used when `STORAGE_BACKEND=s3` |
 | `DEBUG` | `false` | log request headers + multipart field names |
 
 ### A note on the HMAC signature
@@ -112,8 +124,8 @@ assumptions. To tune the parser against real data:
 2. Share a workout from RunGap.
 3. The logs show every multipart field name, filename, content-type, and which
    part looked like FIT vs JSON.
-4. The raw FIT + JSON land in MinIO (`rungap-raw` bucket) / the `raw-data`
-   volume — download and inspect them directly.
+4. The raw FIT + JSON land in `./data/raw` (or the S3 bucket) — inspect them
+   directly.
 
 ## Development
 
@@ -131,7 +143,7 @@ internal/config      env configuration
 internal/webhook     HTTP handler, HMAC verification, multipart parsing
 internal/fitparse    FIT decode -> domain structs
 internal/storage     raw archive (disk + S3/MinIO)
-internal/store       TimescaleDB schema + ingestion
+internal/store       TimescaleDB schema + ingestion + metric functions
 grafana/             datasource + dashboard provisioning
 ```
 

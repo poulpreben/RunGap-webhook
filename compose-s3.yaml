@@ -1,0 +1,99 @@
+# S3/MinIO variant of the stack, kept for reference. The default compose.yaml
+# uses disk storage and host-path mounts instead; use this file only if you
+# want the raw FIT/JSON archive in S3-compatible object storage:
+#   podman compose -f compose-s3.yaml up -d
+#
+#   webhook  -> receives RunGap deliveries, parses FIT, writes TimescaleDB
+#   db       -> TimescaleDB (Postgres + time-series)
+#   minio    -> S3-compatible object storage for the raw FIT/JSON archive
+#   grafana  -> dashboards over TimescaleDB
+#
+# Copy .env.example to .env, set RUNGAP_PASSKEY and STORAGE_BACKEND=s3.
+
+name: rungap-fitness
+
+services:
+  db:
+    image: timescale/timescaledb:latest-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fitness}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fitness}
+      POSTGRES_DB: ${POSTGRES_DB:-fitness}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fitness} -d ${POSTGRES_DB:-fitness}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "${DB_PORT:-5432}:5432"
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin}
+    volumes:
+      - minio-data:/data
+    ports:
+      - "${MINIO_PORT:-9000}:9000"       # S3 API
+      - "${MINIO_CONSOLE_PORT:-9001}:9001" # web console
+
+  webhook:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    environment:
+      LISTEN_ADDR: ":8080"
+      WEBHOOK_PATH: ${WEBHOOK_PATH:-/webhook}
+      RUNGAP_PASSKEY: ${RUNGAP_PASSKEY:?set RUNGAP_PASSKEY in your .env}
+      HMAC_REQUIRE: ${HMAC_REQUIRE:-true}
+      DATABASE_URL: postgres://${POSTGRES_USER:-fitness}:${POSTGRES_PASSWORD:-fitness}@db:5432/${POSTGRES_DB:-fitness}?sslmode=disable
+      # Raw archival -> MinIO object storage. Set STORAGE_BACKEND=disk to use the
+      # mounted volume instead (see .env.example).
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+      STORAGE_DIR: /data/raw
+      S3_ENDPOINT: ${S3_ENDPOINT:-minio:9000}
+      S3_BUCKET: ${S3_BUCKET:-rungap-raw}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin}
+      S3_USE_SSL: ${S3_USE_SSL:-false}
+      DEBUG: ${DEBUG:-false}
+    volumes:
+      - raw-data:/data/raw
+    ports:
+      - "${WEBHOOK_PORT:-8080}:8080"
+
+  grafana:
+    image: grafana/grafana:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      # Datasource provisioning reads these to reach TimescaleDB.
+      DS_DB_HOST: db:5432
+      DS_DB_NAME: ${POSTGRES_DB:-fitness}
+      DS_DB_USER: ${POSTGRES_USER:-fitness}
+      DS_DB_PASSWORD: ${POSTGRES_PASSWORD:-fitness}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro,z
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+
+volumes:
+  db-data:
+  minio-data:
+  raw-data:
+  grafana-data:
