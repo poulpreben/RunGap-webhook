@@ -59,6 +59,31 @@ The formulas behind the derived metrics are documented in
 **[docs/algorithms.md](docs/algorithms.md)**. Set your max/resting HR in each
 dashboard's variable boxes for accurate numbers.
 
+### Home Assistant (optional MQTT exporter)
+
+An optional companion container publishes the latest metrics to an MQTT broker
+using **Home Assistant MQTT discovery** — no HA configuration needed; a
+"RunGap" device with all sensors appears automatically under *Settings →
+Devices & Services → MQTT* (your HA just needs the MQTT integration pointed at
+the same broker).
+
+Exported sensors: fitness/fatigue/form (CTL/ATL/TSB), acute:chronic ratio,
+injury risk, rest days, VO2max shape, marathon shape, predicted 5k/10k/half/
+marathon times, last activity (sport, distance, duration, pace, HR, time),
+7-day totals — plus, per sport, *last workout time*, *days since*, and *last
+distance*, so you can build "it's been a while since your last run/ride"
+nudges with a plain numeric condition.
+
+It republishes hourly (fitness/fatigue decay daily even without workouts) and
+immediately after each ingest, signalled by a Postgres `LISTEN/NOTIFY` trigger
+— the webhook service itself has no MQTT dependency. Enable it with:
+
+```bash
+# in .env: MQTT_BROKER_URL, MQTT_USERNAME/MQTT_PASSWORD,
+#          ATHLETE_HR_MAX, ATHLETE_HR_REST (see .env.example)
+docker compose --profile mqtt up -d
+```
+
 ## Quick start (isolated stack)
 
 Prerequisites: **Podman** (preferred) or Docker.
@@ -106,6 +131,22 @@ All configuration is via environment variables (see `.env.example`):
 | `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_USE_SSL` | — | object storage, used when `STORAGE_BACKEND=s3` |
 | `DEBUG` | `false` | log request headers + multipart field names |
 
+The MQTT exporter (`--profile mqtt`) has its own variables:
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `MQTT_BROKER_URL` | — | **required**; `tcp://host:1883`, or `ssl://host:8883` for TLS |
+| `MQTT_USERNAME` / `MQTT_PASSWORD` | — | broker authentication |
+| `MQTT_TLS_INSECURE` | `false` | skip cert verification (self-signed TLS brokers) |
+| `MQTT_CLIENT_ID` | `rungap-mqtt-exporter` | |
+| `MQTT_TOPIC_PREFIX` | `rungap` | state/availability topics live under this |
+| `MQTT_DISCOVERY_PREFIX` | `homeassistant` | must match HA's discovery prefix |
+| `MQTT_PUBLISH_INTERVAL` | `1h` | periodic republish interval |
+| `ATHLETE_HR_MAX` / `ATHLETE_HR_REST` | — | **required**; same values as the Grafana dashboard variables |
+| `ATHLETE_SEX` | `male` | TRIMP weighting |
+| `VO2MAX_CORRECTION` | `1.0` | VO2max calibration factor |
+| `ATHLETE_TZ` | `Europe/Copenhagen` | day boundaries for daily metrics |
+
 ### A note on the HMAC signature
 
 RunGap does not publish the exact wire encoding of the signature. This service
@@ -138,13 +179,15 @@ go run ./cmd/rungap-webhook   # needs DATABASE_URL etc. in the environment
 Layout:
 
 ```
-cmd/rungap-webhook   entrypoint + wiring
-internal/config      env configuration
-internal/webhook     HTTP handler, HMAC verification, multipart parsing
-internal/fitparse    FIT decode -> domain structs
-internal/storage     raw archive (disk + S3/MinIO)
-internal/store       TimescaleDB schema + ingestion + metric functions
-grafana/             datasource + dashboard provisioning
+cmd/rungap-webhook        entrypoint + wiring
+cmd/rungap-mqtt-exporter  optional Home Assistant MQTT exporter
+internal/config           env configuration
+internal/webhook          HTTP handler, HMAC verification, multipart parsing
+internal/fitparse         FIT decode -> domain structs
+internal/storage          raw archive (disk + S3/MinIO)
+internal/store            TimescaleDB schema + ingestion + metric functions
+internal/mqtt             HA discovery payloads + MQTT publishing
+grafana/                  datasource + dashboard provisioning
 ```
 
 FIT decoding uses [`muktihari/fit`](https://github.com/muktihari/fit).

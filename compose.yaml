@@ -34,7 +34,9 @@ services:
       - "${DB_PORT:-5432}:5432"
 
   webhook:
-    build: .
+    build:
+      context: .
+      target: webhook
     restart: unless-stopped
     depends_on:
       db:
@@ -62,6 +64,37 @@ services:
       - ./data/raw:/data/raw
     ports:
       - "${WEBHOOK_PORT:-8080}:8080"
+
+  # Optional Home Assistant integration: publishes the latest training metrics
+  # to your MQTT broker with HA discovery. Opt in with:
+  #   docker compose --profile mqtt up -d
+  # Requires MQTT_BROKER_URL, ATHLETE_HR_MAX and ATHLETE_HR_REST in .env.
+  mqtt-exporter:
+    build:
+      context: .
+      target: mqtt-exporter
+    profiles: ["mqtt"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-fitness}:${POSTGRES_PASSWORD:-fitness}@db:5432/${POSTGRES_DB:-fitness}?sslmode=disable
+      # Soft defaults on purpose: `${VAR:?}` would fail parsing even when the
+      # profile is inactive. The exporter validates these at startup instead.
+      MQTT_BROKER_URL: ${MQTT_BROKER_URL:-}
+      MQTT_USERNAME: ${MQTT_USERNAME:-}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      MQTT_CLIENT_ID: ${MQTT_CLIENT_ID:-rungap-mqtt-exporter}
+      MQTT_TLS_INSECURE: ${MQTT_TLS_INSECURE:-false}
+      MQTT_TOPIC_PREFIX: ${MQTT_TOPIC_PREFIX:-rungap}
+      MQTT_DISCOVERY_PREFIX: ${MQTT_DISCOVERY_PREFIX:-homeassistant}
+      MQTT_PUBLISH_INTERVAL: ${MQTT_PUBLISH_INTERVAL:-1h}
+      ATHLETE_HR_MAX: ${ATHLETE_HR_MAX:-}
+      ATHLETE_HR_REST: ${ATHLETE_HR_REST:-}
+      ATHLETE_SEX: ${ATHLETE_SEX:-male}
+      VO2MAX_CORRECTION: ${VO2MAX_CORRECTION:-1.0}
+      ATHLETE_TZ: ${ATHLETE_TZ:-Europe/Copenhagen}
 
   grafana:
     image: grafana/grafana:latest

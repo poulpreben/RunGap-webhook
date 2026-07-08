@@ -44,7 +44,9 @@ services:
       - "${MINIO_CONSOLE_PORT:-9001}:9001" # web console
 
   webhook:
-    build: .
+    build:
+      context: .
+      target: webhook
     restart: unless-stopped
     depends_on:
       db:
@@ -71,6 +73,33 @@ services:
       - raw-data:/data/raw
     ports:
       - "${WEBHOOK_PORT:-8080}:8080"
+
+  # Optional Home Assistant integration; see compose.yaml for details.
+  # Opt in with: podman compose -f compose-s3.yaml --profile mqtt up -d
+  mqtt-exporter:
+    build:
+      context: .
+      target: mqtt-exporter
+    profiles: ["mqtt"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-fitness}:${POSTGRES_PASSWORD:-fitness}@db:5432/${POSTGRES_DB:-fitness}?sslmode=disable
+      MQTT_BROKER_URL: ${MQTT_BROKER_URL:-}
+      MQTT_USERNAME: ${MQTT_USERNAME:-}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      MQTT_CLIENT_ID: ${MQTT_CLIENT_ID:-rungap-mqtt-exporter}
+      MQTT_TLS_INSECURE: ${MQTT_TLS_INSECURE:-false}
+      MQTT_TOPIC_PREFIX: ${MQTT_TOPIC_PREFIX:-rungap}
+      MQTT_DISCOVERY_PREFIX: ${MQTT_DISCOVERY_PREFIX:-homeassistant}
+      MQTT_PUBLISH_INTERVAL: ${MQTT_PUBLISH_INTERVAL:-1h}
+      ATHLETE_HR_MAX: ${ATHLETE_HR_MAX:-}
+      ATHLETE_HR_REST: ${ATHLETE_HR_REST:-}
+      ATHLETE_SEX: ${ATHLETE_SEX:-male}
+      VO2MAX_CORRECTION: ${VO2MAX_CORRECTION:-1.0}
+      ATHLETE_TZ: ${ATHLETE_TZ:-Europe/Copenhagen}
 
   grafana:
     image: grafana/grafana:latest

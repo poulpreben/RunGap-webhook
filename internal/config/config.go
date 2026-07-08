@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -77,6 +78,67 @@ func Load() (*Config, error) {
 	return c, nil
 }
 
+// ExporterConfig configures the standalone MQTT exporter binary. It shares
+// only DATABASE_URL with the webhook service; everything else is exporter-
+// specific (broker connection, Home Assistant discovery, athlete parameters
+// passed to the SQL analytics functions).
+type ExporterConfig struct {
+	DatabaseURL string
+
+	// MQTT broker
+	BrokerURL       string // e.g. tcp://host:1883, or ssl://host:8883 for TLS
+	Username        string
+	Password        string
+	ClientID        string
+	TLSInsecure     bool // skip certificate verification (self-signed brokers)
+	TopicPrefix     string
+	DiscoveryPrefix string // Home Assistant discovery prefix
+	PublishInterval time.Duration
+
+	// Athlete parameters (same values as the Grafana dashboard variables)
+	HRMax      int
+	HRRest     int
+	Sex        string
+	Correction float64
+	TZ         string
+}
+
+func LoadExporter() (*ExporterConfig, error) {
+	c := &ExporterConfig{
+		DatabaseURL:     env("DATABASE_URL", ""),
+		BrokerURL:       env("MQTT_BROKER_URL", ""),
+		Username:        os.Getenv("MQTT_USERNAME"),
+		Password:        os.Getenv("MQTT_PASSWORD"),
+		ClientID:        env("MQTT_CLIENT_ID", "rungap-mqtt-exporter"),
+		TLSInsecure:     envBool("MQTT_TLS_INSECURE", false),
+		TopicPrefix:     env("MQTT_TOPIC_PREFIX", "rungap"),
+		DiscoveryPrefix: env("MQTT_DISCOVERY_PREFIX", "homeassistant"),
+		PublishInterval: envDuration("MQTT_PUBLISH_INTERVAL", time.Hour),
+		HRMax:           envInt("ATHLETE_HR_MAX", 0),
+		HRRest:          envInt("ATHLETE_HR_REST", 0),
+		Sex:             strings.ToLower(env("ATHLETE_SEX", "male")),
+		Correction:      envFloat("VO2MAX_CORRECTION", 1.0),
+		TZ:              env("ATHLETE_TZ", "Europe/Copenhagen"),
+	}
+
+	if c.DatabaseURL == "" {
+		return nil, fmt.Errorf("DATABASE_URL is required")
+	}
+	if c.BrokerURL == "" {
+		return nil, fmt.Errorf("MQTT_BROKER_URL is required (e.g. tcp://homeassistant.local:1883)")
+	}
+	if c.HRMax <= 0 || c.HRRest <= 0 {
+		return nil, fmt.Errorf("ATHLETE_HR_MAX and ATHLETE_HR_REST are required (positive integers)")
+	}
+	if c.HRRest >= c.HRMax {
+		return nil, fmt.Errorf("ATHLETE_HR_REST (%d) must be below ATHLETE_HR_MAX (%d)", c.HRRest, c.HRMax)
+	}
+	if c.Sex != "male" && c.Sex != "female" {
+		return nil, fmt.Errorf("ATHLETE_SEX must be 'male' or 'female', got %q", c.Sex)
+	}
+	return c, nil
+}
+
 func env(key, def string) string {
 	if v, ok := os.LookupEnv(key); ok && v != "" {
 		return v
@@ -106,4 +168,32 @@ func envInt64(key string, def int64) int64 {
 		return def
 	}
 	return n
+}
+
+func envInt(key string, def int) int {
+	return int(envInt64(key, int64(def)))
+}
+
+func envFloat(key string, def float64) float64 {
+	v, ok := os.LookupEnv(key)
+	if !ok || v == "" {
+		return def
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		return def
+	}
+	return f
+}
+
+func envDuration(key string, def time.Duration) time.Duration {
+	v, ok := os.LookupEnv(key)
+	if !ok || v == "" {
+		return def
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		return def
+	}
+	return d
 }

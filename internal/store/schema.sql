@@ -84,6 +84,21 @@ SELECT activity_id, hr, sum(dt_s)
 FROM deltas
 GROUP BY activity_id, hr;
 
+-- Notify listeners (the optional MQTT exporter) whenever a workout lands.
+-- pg_notify delivers at commit, so listeners always see committed data.
+CREATE OR REPLACE FUNCTION notify_activity_ingested() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM pg_notify('activity_ingested', NEW.id::text);
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS activities_notify_ingested ON activities;
+CREATE TRIGGER activities_notify_ingested
+    AFTER INSERT ON activities
+    FOR EACH ROW EXECUTE FUNCTION notify_activity_ingested();
+
 -- Daily training-load metrics following the Banister/Coggan model (see
 -- docs/algorithms.md for formulas and sources). Returns one
 -- row per calendar day (in tz) from the first activity to today; rest days are
