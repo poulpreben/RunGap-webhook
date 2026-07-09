@@ -692,6 +692,79 @@
           "rawSql": "SELECT lat, lng, hr FROM samples WHERE activity_id = $activity AND lat IS NOT NULL AND lng IS NOT NULL ORDER BY time"
         }
       ]
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Body weight & BMI",
+      "description": "Weight readings over time (fed by /admin or the Home Assistant Weight entity) with BMI derived against current height.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "rungap-timescaledb"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 36
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "masskg",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "pointSize": 6,
+            "showPoints": "always",
+            "spanNulls": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "BMI"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT measured_at AS \"time\", weight_kg AS \"Weight\" FROM weight_log WHERE $__timeFilter(measured_at) ORDER BY 1"
+        },
+        {
+          "refId": "B",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT measured_at AS \"time\", bmi AS \"BMI\" FROM weight_bmi WHERE $__timeFilter(measured_at) AND bmi IS NOT NULL ORDER BY 1"
+        }
+      ]
     }
   ]
 }

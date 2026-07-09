@@ -7,12 +7,18 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/poulpreben/rungap-webhook/internal/store"
 )
 
 type Config struct {
 	ListenAddr  string
 	WebhookPath string
 	HealthPath  string
+
+	// Admin config endpoint
+	AdminPath  string // path serving the settings form/API
+	AdminToken string // bearer/basic token; endpoint is disabled when empty
 
 	// HMAC / auth
 	Passkey     string // RunGap passkey used as the HMAC-SHA256 key
@@ -37,6 +43,11 @@ type Config struct {
 	// Operational
 	MaxBodyBytes int64
 	Debug        bool // verbose logging of request internals (headers, part names)
+
+	// AthleteSeed holds the optional ATHLETE_* env used to seed the settings
+	// table on first run. AthleteSeedSet is false when it should be skipped.
+	AthleteSeed    store.AthleteParams
+	AthleteSeedSet bool
 }
 
 func Load() (*Config, error) {
@@ -44,6 +55,8 @@ func Load() (*Config, error) {
 		ListenAddr:     env("LISTEN_ADDR", ":8080"),
 		WebhookPath:    env("WEBHOOK_PATH", "/webhook"),
 		HealthPath:     env("HEALTH_PATH", "/healthz"),
+		AdminPath:      env("ADMIN_PATH", "/admin"),
+		AdminToken:     os.Getenv("ADMIN_TOKEN"),
 		Passkey:        os.Getenv("RUNGAP_PASSKEY"),
 		HMACRequire:    envBool("HMAC_REQUIRE", true),
 		HMACHeader:     env("HMAC_HEADER", "X-RunGap-HMAC-SHA256"),
@@ -75,13 +88,38 @@ func Load() (*Config, error) {
 	default:
 		return nil, fmt.Errorf("STORAGE_BACKEND must be 'disk' or 's3', got %q", c.StorageBackend)
 	}
+
+	c.AthleteSeed, c.AthleteSeedSet = athleteSeedFromEnv()
 	return c, nil
 }
 
-// ExporterConfig configures the standalone MQTT exporter binary. It shares
-// only DATABASE_URL with the webhook service; everything else is exporter-
-// specific (broker connection, Home Assistant discovery, athlete parameters
-// passed to the SQL analytics functions).
+// athleteSeedFromEnv reads the optional ATHLETE_* / VO2MAX_CORRECTION env used
+// to seed the settings table on first run. ok is false when the required HR
+// values are absent, in which case the caller keeps the schema placeholder.
+func athleteSeedFromEnv() (p store.AthleteParams, ok bool) {
+	hrMax := envInt("ATHLETE_HR_MAX", 0)
+	hrRest := envInt("ATHLETE_HR_REST", 0)
+	if hrMax == 0 && hrRest == 0 {
+		return store.AthleteParams{}, false
+	}
+	p = store.AthleteParams{
+		HRMax:      hrMax,
+		HRRest:     hrRest,
+		Sex:        strings.ToLower(env("ATHLETE_SEX", "male")),
+		Correction: envFloat("VO2MAX_CORRECTION", 1.0),
+		TZ:         env("ATHLETE_TZ", "Europe/Copenhagen"),
+	}
+	if h := envInt("ATHLETE_HEIGHT_CM", 0); h > 0 {
+		p.HeightCm = &h
+	}
+	return p, true
+}
+
+// ExporterConfig configures the standalone MQTT exporter binary. It shares only
+// DATABASE_URL with the webhook service; everything else is exporter-specific
+// (broker connection and Home Assistant discovery). The athlete parameters are
+// no longer read here — the exporter loads them from the settings table (fed by
+// /admin and by the writable Home Assistant entities it publishes).
 type ExporterConfig struct {
 	DatabaseURL string
 
@@ -94,13 +132,6 @@ type ExporterConfig struct {
 	TopicPrefix     string
 	DiscoveryPrefix string // Home Assistant discovery prefix
 	PublishInterval time.Duration
-
-	// Athlete parameters (same values as the Grafana dashboard variables)
-	HRMax      int
-	HRRest     int
-	Sex        string
-	Correction float64
-	TZ         string
 }
 
 func LoadExporter() (*ExporterConfig, error) {
@@ -114,11 +145,6 @@ func LoadExporter() (*ExporterConfig, error) {
 		TopicPrefix:     env("MQTT_TOPIC_PREFIX", "rungap"),
 		DiscoveryPrefix: env("MQTT_DISCOVERY_PREFIX", "homeassistant"),
 		PublishInterval: envDuration("MQTT_PUBLISH_INTERVAL", time.Hour),
-		HRMax:           envInt("ATHLETE_HR_MAX", 0),
-		HRRest:          envInt("ATHLETE_HR_REST", 0),
-		Sex:             strings.ToLower(env("ATHLETE_SEX", "male")),
-		Correction:      envFloat("VO2MAX_CORRECTION", 1.0),
-		TZ:              env("ATHLETE_TZ", "Europe/Copenhagen"),
 	}
 
 	if c.DatabaseURL == "" {
@@ -126,15 +152,6 @@ func LoadExporter() (*ExporterConfig, error) {
 	}
 	if c.BrokerURL == "" {
 		return nil, fmt.Errorf("MQTT_BROKER_URL is required (e.g. tcp://homeassistant.local:1883)")
-	}
-	if c.HRMax <= 0 || c.HRRest <= 0 {
-		return nil, fmt.Errorf("ATHLETE_HR_MAX and ATHLETE_HR_REST are required (positive integers)")
-	}
-	if c.HRRest >= c.HRMax {
-		return nil, fmt.Errorf("ATHLETE_HR_REST (%d) must be below ATHLETE_HR_MAX (%d)", c.HRRest, c.HRMax)
-	}
-	if c.Sex != "male" && c.Sex != "female" {
-		return nil, fmt.Errorf("ATHLETE_SEX must be 'male' or 'female', got %q", c.Sex)
 	}
 	return c, nil
 }

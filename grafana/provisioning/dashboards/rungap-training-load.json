@@ -19,59 +19,84 @@
       {
         "name": "hr_max",
         "label": "Max HR",
-        "type": "textbox",
-        "query": "185",
+        "description": "Loaded from the settings table (edit via the webhook /admin endpoint or Home Assistant). Override here for a one-off what-if.",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
+        "query": "SELECT hr_max FROM settings WHERE id = 1",
+        "definition": "SELECT hr_max FROM settings WHERE id = 1",
+        "refresh": 1,
+        "regex": "",
+        "sort": 0,
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
         "current": {
           "text": "185",
           "value": "185",
-          "selected": true
+          "selected": false
         },
         "options": []
       },
       {
         "name": "hr_rest",
         "label": "Resting HR",
-        "type": "textbox",
-        "query": "50",
+        "description": "Loaded from the settings table (edit via /admin or Home Assistant).",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
+        "query": "SELECT hr_rest FROM settings WHERE id = 1",
+        "definition": "SELECT hr_rest FROM settings WHERE id = 1",
+        "refresh": 1,
+        "regex": "",
+        "sort": 0,
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
         "current": {
           "text": "50",
           "value": "50",
-          "selected": true
+          "selected": false
         },
         "options": []
       },
       {
         "name": "sex",
         "label": "Sex",
-        "type": "custom",
-        "query": "male, female",
+        "description": "Loaded from the settings table (edit via /admin or Home Assistant).",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
+        "query": "SELECT sex FROM settings WHERE id = 1",
+        "definition": "SELECT sex FROM settings WHERE id = 1",
+        "refresh": 1,
+        "regex": "",
+        "sort": 0,
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
         "current": {
           "text": "male",
           "value": "male",
-          "selected": true
+          "selected": false
         },
-        "options": [
-          {
-            "text": "male",
-            "value": "male",
-            "selected": true
-          },
-          {
-            "text": "female",
-            "value": "female",
-            "selected": false
-          }
-        ]
+        "options": []
       },
       {
         "name": "tz",
         "label": "Day boundary TZ",
-        "type": "textbox",
-        "query": "Europe/Copenhagen",
+        "description": "Loaded from the settings table (edit via /admin or Home Assistant).",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
+        "query": "SELECT tz FROM settings WHERE id = 1",
+        "definition": "SELECT tz FROM settings WHERE id = 1",
+        "refresh": 1,
+        "regex": "",
+        "sort": 0,
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
         "current": {
           "text": "Europe/Copenhagen",
           "value": "Europe/Copenhagen",
-          "selected": true
+          "selected": false
         },
         "options": []
       }

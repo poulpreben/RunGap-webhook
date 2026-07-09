@@ -11,7 +11,7 @@ import (
 )
 
 func testExporter() *Exporter {
-	return New(Options{BrokerURL: "tcp://unused:1883"}, nil, slog.Default())
+	return New(Options{BrokerURL: "tcp://unused:1883"}, nil, nil, slog.Default())
 }
 
 func TestDiscoveryPayloads(t *testing.T) {

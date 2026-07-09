@@ -46,6 +46,18 @@ services:
       WEBHOOK_PATH: ${WEBHOOK_PATH:-/webhook}
       RUNGAP_PASSKEY: ${RUNGAP_PASSKEY:?set RUNGAP_PASSKEY in your .env}
       HMAC_REQUIRE: ${HMAC_REQUIRE:-true}
+      # Enables the /admin settings endpoint (disabled when the token is unset).
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      ADMIN_PATH: ${ADMIN_PATH:-/admin}
+      # Athlete parameters: these seed the settings table on the FIRST run only;
+      # afterwards they are edited at /admin or via Home Assistant. Soft defaults
+      # so an unset HR value simply skips seeding.
+      ATHLETE_HR_MAX: ${ATHLETE_HR_MAX:-}
+      ATHLETE_HR_REST: ${ATHLETE_HR_REST:-}
+      ATHLETE_SEX: ${ATHLETE_SEX:-male}
+      VO2MAX_CORRECTION: ${VO2MAX_CORRECTION:-1.0}
+      ATHLETE_TZ: ${ATHLETE_TZ:-Europe/Copenhagen}
+      ATHLETE_HEIGHT_CM: ${ATHLETE_HEIGHT_CM:-}
       DATABASE_URL: postgres://${POSTGRES_USER:-fitness}:${POSTGRES_PASSWORD:-fitness}@db:5432/${POSTGRES_DB:-fitness}?sslmode=disable
       # Raw archival -> plain files under ./data/raw by default. Set
       # STORAGE_BACKEND=s3 plus the S3_* vars to archive to a remote
@@ -66,9 +78,10 @@ services:
       - "${WEBHOOK_PORT:-8080}:8080"
 
   # Optional Home Assistant integration: publishes the latest training metrics
-  # to your MQTT broker with HA discovery. Opt in with:
+  # to your MQTT broker with HA discovery, and exposes the athlete settings as
+  # writable HA entities. Opt in with:
   #   docker compose --profile mqtt up -d
-  # Requires MQTT_BROKER_URL, ATHLETE_HR_MAX and ATHLETE_HR_REST in .env.
+  # Requires MQTT_BROKER_URL in .env.
   mqtt-exporter:
     build:
       context: .
@@ -90,11 +103,9 @@ services:
       MQTT_TOPIC_PREFIX: ${MQTT_TOPIC_PREFIX:-rungap}
       MQTT_DISCOVERY_PREFIX: ${MQTT_DISCOVERY_PREFIX:-homeassistant}
       MQTT_PUBLISH_INTERVAL: ${MQTT_PUBLISH_INTERVAL:-1h}
-      ATHLETE_HR_MAX: ${ATHLETE_HR_MAX:-}
-      ATHLETE_HR_REST: ${ATHLETE_HR_REST:-}
-      ATHLETE_SEX: ${ATHLETE_SEX:-male}
-      VO2MAX_CORRECTION: ${VO2MAX_CORRECTION:-1.0}
-      ATHLETE_TZ: ${ATHLETE_TZ:-Europe/Copenhagen}
+      # Athlete parameters are read from the settings table (seeded by the
+      # webhook, edited at /admin or via the writable Home Assistant entities
+      # this exporter publishes) — no ATHLETE_* env here.
 
   grafana:
     image: grafana/grafana:latest

@@ -79,8 +79,9 @@ immediately after each ingest, signalled by a Postgres `LISTEN/NOTIFY` trigger
 — the webhook service itself has no MQTT dependency. Enable it with:
 
 ```bash
-# in .env: MQTT_BROKER_URL, MQTT_USERNAME/MQTT_PASSWORD,
-#          ATHLETE_HR_MAX, ATHLETE_HR_REST (see .env.example)
+# in .env: MQTT_BROKER_URL, MQTT_USERNAME/MQTT_PASSWORD (see .env.example).
+# Athlete parameters come from the settings table (edit at /admin or, once this
+# is running, from the writable entities on the Home Assistant "RunGap" device).
 docker compose --profile mqtt up -d
 ```
 
@@ -125,13 +126,29 @@ All configuration is via environment variables (see `.env.example`):
 | `HMAC_REQUIRE` | `true` | set `false` only for local testing without a passkey |
 | `HMAC_HEADER` | `X-RunGap-HMAC-SHA256` | signature header name |
 | `WEBHOOK_PATH` | `/webhook` | delivery path |
+| `ADMIN_TOKEN` | — | enables the `/admin` settings endpoint; disabled when unset |
+| `ADMIN_PATH` | `/admin` | settings endpoint path |
 | `DATABASE_URL` | — | Postgres/TimescaleDB DSN |
 | `STORAGE_BACKEND` | `disk` | `disk` or `s3` (remote bucket or MinIO via compose-s3.yaml) |
 | `STORAGE_DIR` | `/data/raw` | used when `STORAGE_BACKEND=disk` |
 | `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_USE_SSL` | — | object storage, used when `STORAGE_BACKEND=s3` |
 | `DEBUG` | `false` | log request headers + multipart field names |
 
-The MQTT exporter (`--profile mqtt`) has its own variables:
+The **athlete parameters** are no longer configured directly — they live in the
+database and are edited at runtime (see [Athlete settings](#athlete-settings-admin--home-assistant)).
+The `ATHLETE_*` / `VO2MAX_CORRECTION` env vars only **seed** them on the
+webhook's first run:
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `ATHLETE_HR_MAX` / `ATHLETE_HR_REST` | — | seed HR max/rest on first run |
+| `ATHLETE_SEX` | `male` | TRIMP weighting |
+| `VO2MAX_CORRECTION` | `1.0` | VO2max calibration factor |
+| `ATHLETE_TZ` | `Europe/Copenhagen` | day boundaries for daily metrics |
+| `ATHLETE_HEIGHT_CM` | — | optional; height for BMI |
+
+The MQTT exporter (`--profile mqtt`) has its own variables (broker connection
+only — it reads the athlete parameters from the database):
 
 | Variable | Default | Notes |
 |----------|---------|-------|
@@ -142,10 +159,37 @@ The MQTT exporter (`--profile mqtt`) has its own variables:
 | `MQTT_TOPIC_PREFIX` | `rungap` | state/availability topics live under this |
 | `MQTT_DISCOVERY_PREFIX` | `homeassistant` | must match HA's discovery prefix |
 | `MQTT_PUBLISH_INTERVAL` | `1h` | periodic republish interval |
-| `ATHLETE_HR_MAX` / `ATHLETE_HR_REST` | — | **required**; same values as the Grafana dashboard variables |
-| `ATHLETE_SEX` | `male` | TRIMP weighting |
-| `VO2MAX_CORRECTION` | `1.0` | VO2max calibration factor |
-| `ATHLETE_TZ` | `Europe/Copenhagen` | day boundaries for daily metrics |
+
+### Athlete settings (/admin & Home Assistant)
+
+HR max/rest, sex, VO2max correction, timezone and height are **runtime
+settings** stored in the `settings` table — a single source of truth read by the
+Grafana dashboards (as auto-populated template variables) and the MQTT exporter.
+Edit them two ways:
+
+- **`/admin`** (always available when `ADMIN_TOKEN` is set): open
+  `http://localhost:8080/admin` in a browser for a form (HTTP Basic — any
+  username, the token as password), or use the JSON API:
+
+  ```bash
+  # read
+  curl -H "Authorization: Bearer $ADMIN_TOKEN" localhost:8080/admin?format=json
+  # write
+  curl -X PUT -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+       -d '{"hr_max":190,"hr_rest":48,"sex":"male","vo2max_correction":1.0,"tz":"Europe/Copenhagen","height_cm":180,"weight_kg":72.5}' \
+       localhost:8080/admin
+  ```
+
+- **Home Assistant** (when the `mqtt` profile is enabled): the exporter publishes
+  the settings as writable entities on the "RunGap" device (number/select/text),
+  so you can edit them from the HA UI; changes are validated and written back to
+  the database, and picked up on the exporter's next publish.
+
+**Weight** is a time series, not a single value (so BMI and future
+weight-based metrics stay accurate as it drifts): record readings via the
+`/admin` form, the JSON `weight_kg` field, or the Home Assistant **Weight**
+number entity (point a smart-scale automation at it). BMI is derived from the
+latest weight and current height, and surfaced in Grafana and as an HA sensor.
 
 ### A note on the HMAC signature
 

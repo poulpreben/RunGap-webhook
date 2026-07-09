@@ -632,3 +632,50 @@ BEGIN
         PERFORM compute_best_efforts(a.id);
     END LOOP;
 END $$;
+
+-- Runtime-tunable athlete configuration: a single source of truth for the
+-- values the MQTT exporter needs and the Grafana dashboards read as template
+-- variables. Edited via the webhook's /admin endpoint and, when the MQTT
+-- profile is enabled, via writable Home Assistant entities that the exporter
+-- syncs back here. One row only; the CHECK pins id = 1 so upserts always
+-- target the same row. `seeded` guards one-time seeding from env (see
+-- store.SeedSettingsFromEnv): once true, env no longer overwrites edits.
+CREATE TABLE IF NOT EXISTS settings (
+    id                SMALLINT     PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    hr_max            INTEGER      NOT NULL,
+    hr_rest           INTEGER      NOT NULL,
+    sex               TEXT         NOT NULL DEFAULT 'male' CHECK (sex IN ('male','female')),
+    vo2max_correction DOUBLE PRECISION NOT NULL DEFAULT 1.0 CHECK (vo2max_correction > 0),
+    tz                TEXT         NOT NULL DEFAULT 'Europe/Copenhagen',
+    height_cm         INTEGER      CHECK (height_cm IS NULL OR height_cm > 0),  -- nullable: context only
+    seeded            BOOLEAN      NOT NULL DEFAULT FALSE,
+    updated_at        TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    CHECK (hr_rest > 0 AND hr_max > 0 AND hr_rest < hr_max)
+);
+
+-- Guarantee the config row always exists so the exporter and Grafana never hit
+-- an empty table. These are placeholders (seeded = false); real values arrive
+-- from env on first webhook run or via /admin / Home Assistant.
+INSERT INTO settings (id, hr_max, hr_rest, sex, vo2max_correction, tz)
+VALUES (1, 185, 50, 'male', 1.0, 'Europe/Copenhagen')
+ON CONFLICT (id) DO NOTHING;
+
+-- Body weight over time. Unlike the static settings above, weight drifts, so it
+-- is a dated series rather than a scalar: the latest row is the current weight,
+-- and older rows let queries join weight as-of each workout for accurate
+-- historical metrics. Fed by MQTT (a smart scale via Home Assistant) or /admin.
+CREATE TABLE IF NOT EXISTS weight_log (
+    measured_at TIMESTAMPTZ      NOT NULL PRIMARY KEY,
+    weight_kg   DOUBLE PRECISION NOT NULL CHECK (weight_kg > 0)
+);
+
+-- BMI over time, derived (not stored): each weigh-in against the current height.
+-- Always consistent with settings.height_cm; NULL when height is unset. Lets
+-- Grafana and the exporter track BMI as weight drifts without a redundant column.
+CREATE OR REPLACE VIEW weight_bmi AS
+SELECT w.measured_at,
+       w.weight_kg,
+       s.height_cm,
+       CASE WHEN s.height_cm IS NULL OR s.height_cm <= 0 THEN NULL
+            ELSE w.weight_kg / power(s.height_cm / 100.0, 2) END AS bmi
+FROM weight_log w CROSS JOIN settings s;

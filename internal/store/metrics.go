@@ -16,6 +16,7 @@ type AthleteParams struct {
 	Sex        string  // "male" or "female"
 	Correction float64 // VO2max calibration factor
 	TZ         string
+	HeightCm   *int // nullable context only; not consumed by the SQL functions
 }
 
 // TrainingLoadDay is one row of training_load(); pointer fields are nullable

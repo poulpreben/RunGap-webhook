@@ -23,7 +23,6 @@ type Options struct {
 	DiscoveryPrefix string
 	Interval        time.Duration // periodic republish (CTL/ATL decay daily)
 	Debounce        time.Duration // coalesce window after an ingest trigger
-	Params          store.AthleteParams
 }
 
 // MetricsFetcher is the slice of *store.Store the exporter needs; tests
@@ -32,21 +31,35 @@ type MetricsFetcher interface {
 	FetchMetrics(ctx context.Context, p store.AthleteParams) (*store.Metrics, error)
 }
 
+// Settings is the athlete-config slice of *store.Store the exporter reads (to
+// parameterise the analytics and publish current values) and writes (to apply
+// commands from the writable Home Assistant entities).
+type Settings interface {
+	GetSettings(ctx context.Context) (store.AthleteParams, error)
+	UpdateSettings(ctx context.Context, p store.AthleteParams) error
+	RecordWeight(ctx context.Context, t time.Time, kg float64) error
+	LatestWeight(ctx context.Context) (*float64, *time.Time, error)
+}
+
 // publisher abstracts the MQTT publish so unit tests don't need a broker.
 type publisher interface {
 	publish(topic string, qos byte, retained bool, payload []byte) error
 }
 
 type Exporter struct {
-	opts    Options
-	fetch   MetricsFetcher
-	log     *slog.Logger
-	pub     publisher
-	trigger chan struct{}
-	now     func() time.Time
+	opts     Options
+	fetch    MetricsFetcher
+	settings Settings
+	log      *slog.Logger
+	pub      publisher
+	trigger  chan struct{}
+	now      func() time.Time
+
+	lastParams store.AthleteParams // last good settings, used if a read fails
+	haveParams bool
 }
 
-func New(opts Options, fetch MetricsFetcher, log *slog.Logger) *Exporter {
+func New(opts Options, fetch MetricsFetcher, settings Settings, log *slog.Logger) *Exporter {
 	if opts.ClientID == "" {
 		opts.ClientID = "rungap-mqtt-exporter"
 	}
@@ -63,11 +76,12 @@ func New(opts Options, fetch MetricsFetcher, log *slog.Logger) *Exporter {
 		opts.Debounce = 3 * time.Second
 	}
 	return &Exporter{
-		opts:    opts,
-		fetch:   fetch,
-		log:     log,
-		trigger: make(chan struct{}, 1),
-		now:     time.Now,
+		opts:     opts,
+		fetch:    fetch,
+		settings: settings,
+		log:      log,
+		trigger:  make(chan struct{}, 1),
+		now:      time.Now,
 	}
 }
 
@@ -112,6 +126,16 @@ func (e *Exporter) Run(ctx context.Context) error {
 		if t.Error() != nil {
 			e.log.Warn("subscribe to ha status failed", "err", t.Error())
 		}
+
+		// Subscribe to the writable config entities' command topics so edits
+		// made in Home Assistant are validated and written back to the DB.
+		ct := c.Subscribe(e.cfgCommandFilter(), 1, func(_ paho.Client, msg paho.Message) {
+			e.handleConfigCommand(ctx, fieldFromCommandTopic(msg.Topic()), string(msg.Payload()))
+		})
+		ct.Wait()
+		if ct.Error() != nil {
+			e.log.Warn("subscribe to config commands failed", "err", ct.Error())
+		}
 	})
 
 	client := paho.NewClient(co)
@@ -151,11 +175,21 @@ func (e *Exporter) loop(ctx context.Context) {
 	}
 }
 
-// publishAll fetches a snapshot and publishes discovery configs (static +
-// per-sport), availability, and all state topics. Errors are logged, never
-// fatal — the next trigger or tick retries.
+// publishAll reads the current athlete settings, fetches a metrics snapshot, and
+// publishes: discovery configs (metric sensors + writable config entities + the
+// derived BMI sensor), availability, then all state topics (metric groups + the
+// shared config document). Errors are logged, never fatal — the next trigger or
+// tick retries.
 func (e *Exporter) publishAll(ctx context.Context) {
-	m, err := e.fetch.FetchMetrics(ctx, e.opts.Params)
+	p, err := e.currentParams(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			e.log.Error("load settings failed", "err", err)
+		}
+		return
+	}
+
+	m, err := e.fetch.FetchMetrics(ctx, p)
 	if err != nil {
 		if ctx.Err() == nil {
 			e.log.Error("fetch metrics failed", "err", err)
@@ -163,6 +197,7 @@ func (e *Exporter) publishAll(ctx context.Context) {
 		return
 	}
 
+	// Discovery: metric sensors, then the writable config entities, then BMI.
 	for _, s := range allSensors(m) {
 		payload, err := e.discoveryPayload(s)
 		if err != nil {
@@ -173,6 +208,24 @@ func (e *Exporter) publishAll(ctx context.Context) {
 			e.logPublishErr("discovery", err)
 			return
 		}
+	}
+	for _, en := range configEntities {
+		payload, err := e.cfgDiscoveryPayload(en)
+		if err != nil {
+			e.log.Error("render config entity discovery failed", "entity", en.ObjectID, "err", err)
+			return
+		}
+		if err := e.pub.publish(e.cfgConfigTopic(en), 1, true, payload); err != nil {
+			e.logPublishErr("config discovery", err)
+			return
+		}
+	}
+	if payload, err := e.discoveryPayload(bmiSensor); err != nil {
+		e.log.Error("render bmi discovery failed", "err", err)
+		return
+	} else if err := e.pub.publish(e.configTopic(bmiSensor), 1, true, payload); err != nil {
+		e.logPublishErr("bmi discovery", err)
+		return
 	}
 
 	if err := e.pub.publish(e.availabilityTopic(), 1, true, []byte("online")); err != nil {
@@ -191,7 +244,34 @@ func (e *Exporter) publishAll(ctx context.Context) {
 			return
 		}
 	}
+
+	cfgState, err := e.configState(ctx, p)
+	if err != nil {
+		e.log.Error("render config state failed", "err", err)
+		return
+	}
+	if err := e.pub.publish(e.stateTopic(groupConfig), 1, true, cfgState); err != nil {
+		e.logPublishErr("state config", err)
+		return
+	}
+
 	e.log.Info("published metrics", "sensors", len(allSensors(m)))
+}
+
+// currentParams reads the athlete settings, falling back to the last good value
+// if the read fails so a transient DB hiccup doesn't blank the sensors.
+func (e *Exporter) currentParams(ctx context.Context) (store.AthleteParams, error) {
+	p, err := e.settings.GetSettings(ctx)
+	if err != nil {
+		if e.haveParams {
+			e.log.Warn("using last-known settings after read error", "err", err)
+			return e.lastParams, nil
+		}
+		return store.AthleteParams{}, err
+	}
+	e.lastParams = p
+	e.haveParams = true
+	return p, nil
 }
 
 func (e *Exporter) logPublishErr(what string, err error) {

@@ -124,6 +124,17 @@ func sportDisplayName(slug string) string {
 	return strings.Join(words, " ")
 }
 
+// deviceBlock is the Home Assistant device all RunGap entities share, so they
+// group under one "RunGap" device regardless of platform (sensor/number/…).
+func deviceBlock() map[string]any {
+	return map[string]any{
+		"identifiers":  []string{"rungap-webhook"},
+		"name":         "RunGap",
+		"manufacturer": "rungap-webhook",
+		"model":        "MQTT exporter",
+	}
+}
+
 func (e *Exporter) configTopic(s sensor) string {
 	return fmt.Sprintf("%s/sensor/rungap/%s/config", e.opts.DiscoveryPrefix, s.ObjectID)
 }
@@ -149,12 +160,7 @@ func (e *Exporter) discoveryPayload(s sensor) ([]byte, error) {
 		"availability_topic":    e.availabilityTopic(),
 		"payload_available":     "online",
 		"payload_not_available": "offline",
-		"device": map[string]any{
-			"identifiers":  []string{"rungap-webhook"},
-			"name":         "RunGap",
-			"manufacturer": "rungap-webhook",
-			"model":        "MQTT exporter",
-		},
+		"device":                deviceBlock(),
 	}
 	if s.DeviceClass != "" {
 		cfg["device_class"] = s.DeviceClass

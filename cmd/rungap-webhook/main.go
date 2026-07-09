@@ -56,6 +56,17 @@ func run(log *slog.Logger) error {
 	}
 	log.Info("database ready, schema applied")
 
+	// Seed the settings row from ATHLETE_* env on first run only; after any
+	// /admin or Home Assistant edit this is a no-op. A bad seed value must not
+	// brick startup — the placeholder row remains editable via /admin.
+	if cfg.AthleteSeedSet {
+		if err := db.SeedSettingsFromEnv(ctx, cfg.AthleteSeed); err != nil {
+			log.Warn("could not seed settings from env (leaving existing settings)", "err", err)
+		} else {
+			log.Info("settings seeded from env (first run only)")
+		}
+	}
+
 	h := &webhook.Handler{
 		Passkey:      []byte(cfg.Passkey),
 		HMACRequire:  cfg.HMACRequire,
@@ -69,6 +80,16 @@ func run(log *slog.Logger) error {
 
 	mux := http.NewServeMux()
 	mux.Handle(cfg.WebhookPath, h)
+
+	// The admin settings endpoint is only mounted when a token is configured,
+	// so it can never run open on an internet-exposed service.
+	if cfg.AdminToken != "" {
+		mux.Handle(cfg.AdminPath, &webhook.AdminHandler{DB: db, Token: cfg.AdminToken, Log: log})
+		log.Info("admin endpoint enabled", "path", cfg.AdminPath)
+	} else {
+		log.Info("admin endpoint disabled (ADMIN_TOKEN unset)")
+	}
+
 	mux.HandleFunc(cfg.HealthPath, func(w http.ResponseWriter, r *http.Request) {
 		if err := db.Ping(r.Context()); err != nil {
 			http.Error(w, "db down", http.StatusServiceUnavailable)
