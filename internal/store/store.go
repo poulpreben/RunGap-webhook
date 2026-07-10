@@ -146,10 +146,87 @@ func (s *Store) InsertActivity(ctx context.Context, row ActivityRow) (activityID
 		}
 	}
 
+	if err := insertLaps(ctx, tx, activityID, a.Laps); err != nil {
+		return 0, err
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return 0, fmt.Errorf("commit: %w", err)
 	}
 	return activityID, nil
+}
+
+func insertLaps(ctx context.Context, tx pgx.Tx, activityID int64, laps []fitparse.Lap) error {
+	if len(laps) == 0 {
+		return nil
+	}
+	rows := make([][]any, 0, len(laps))
+	for i, l := range laps {
+		rows = append(rows, []any{
+			activityID, i + 1, nullTime(l.StartTime),
+			l.ElapsedSec, l.MovingSec, l.DistanceM, l.Calories,
+			l.AvgHR, l.MaxHR, l.AvgPower, l.MaxPower, l.AvgCadence,
+			l.AvgSpeedMS, l.MaxSpeedMS, l.AscentM, l.DescentM, nullStr(l.Trigger),
+		})
+	}
+	_, err := tx.CopyFrom(ctx,
+		pgx.Identifier{"activity_laps"},
+		[]string{"activity_id", "lap", "start_time",
+			"elapsed_s", "moving_s", "distance_m", "calories",
+			"avg_hr", "max_hr", "avg_power", "max_power", "avg_cadence",
+			"avg_speed_ms", "max_speed_ms", "ascent_m", "descent_m", "trigger"},
+		pgx.CopyFromRows(rows),
+	)
+	if err != nil {
+		return fmt.Errorf("copy laps: %w", err)
+	}
+	return nil
+}
+
+// LapBackfillCandidate is an activity ingested before lap parsing existed:
+// it has an archived FIT but no rows in activity_laps yet.
+type LapBackfillCandidate struct {
+	ID     int64
+	FitURI string
+}
+
+// ActivitiesMissingLaps lists first-session activities whose archived FIT has
+// not had its laps extracted. Multisport suffix rows ("#1", "#2", ...) are
+// skipped: laps attach to the first session, mirroring samples.
+func (s *Store) ActivitiesMissingLaps(ctx context.Context) ([]LapBackfillCandidate, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT a.id, a.raw_fit_uri
+		FROM activities a
+		WHERE a.raw_fit_uri IS NOT NULL
+		  AND a.fit_sha256 !~ '#[1-9][0-9]*$'
+		  AND NOT EXISTS (SELECT 1 FROM activity_laps l WHERE l.activity_id = a.id)
+		ORDER BY a.id`)
+	if err != nil {
+		return nil, fmt.Errorf("list activities missing laps: %w", err)
+	}
+	defer rows.Close()
+	var out []LapBackfillCandidate
+	for rows.Next() {
+		var c LapBackfillCandidate
+		if err := rows.Scan(&c.ID, &c.FitURI); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// InsertLaps writes laps for one existing activity (backfill path).
+func (s *Store) InsertLaps(ctx context.Context, activityID int64, laps []fitparse.Lap) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := insertLaps(ctx, tx, activityID, laps); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func nullStr(s string) *string {

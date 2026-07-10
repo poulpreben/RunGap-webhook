@@ -12,6 +12,7 @@ import (
 	"github.com/muktihari/fit/profile/basetype"
 	"github.com/muktihari/fit/profile/filedef"
 	"github.com/muktihari/fit/profile/mesgdef"
+	"github.com/muktihari/fit/profile/typedef"
 )
 
 // Activity is the one-row-per-workout summary derived from a FIT Session message.
@@ -35,6 +36,27 @@ type Activity struct {
 	DescentM   *int
 
 	Samples []Sample
+	Laps    []Lap
+}
+
+// Lap is one FIT Lap message: a watch-recorded segment (auto-lap, manual lap
+// button, or a structured-workout interval).
+type Lap struct {
+	StartTime  time.Time
+	ElapsedSec *float64
+	MovingSec  *float64
+	DistanceM  *float64
+	Calories   *int
+	AvgHR      *int
+	MaxHR      *int
+	AvgPower   *int
+	MaxPower   *int
+	AvgCadence *int
+	AvgSpeedMS *float64
+	MaxSpeedMS *float64
+	AscentM    *int
+	DescentM   *int
+	Trigger    string
 }
 
 // Sample is a single time-series record (typically one per second).
@@ -80,11 +102,16 @@ func Parse(fit []byte) (*Result, error) {
 		samples = append(samples, recordToSample(r))
 	}
 
+	laps := make([]Lap, 0, len(act.Laps))
+	for _, l := range act.Laps {
+		laps = append(laps, lapToLap(l))
+	}
+
 	res := &Result{}
 	if len(act.Sessions) == 0 {
 		// No session summary present; synthesize a minimal one so the samples
 		// are still ingestible.
-		a := Activity{Samples: samples}
+		a := Activity{Samples: samples, Laps: laps}
 		if len(samples) > 0 {
 			a.StartTime = samples[0].Time
 			a.EndTime = samples[len(samples)-1].Time
@@ -100,6 +127,7 @@ func Parse(fit []byte) (*Result, error) {
 		// later refinement once we see real multisport data).
 		if i == 0 {
 			a.Samples = samples
+			a.Laps = laps
 		}
 		res.Activities = append(res.Activities, a)
 	}
@@ -131,6 +159,37 @@ func sessionToActivity(s *mesgdef.Session) Activity {
 		}
 	}
 	return a
+}
+
+func lapToLap(l *mesgdef.Lap) Lap {
+	out := Lap{
+		StartTime:  l.StartTime,
+		ElapsedSec: scaled(l.TotalElapsedTimeScaled()),
+		MovingSec:  scaled(l.TotalTimerTimeScaled()),
+		DistanceM:  scaled(l.TotalDistanceScaled()),
+		Calories:   u16Int(l.TotalCalories),
+		AvgHR:      u8Int(l.AvgHeartRate),
+		MaxHR:      u8Int(l.MaxHeartRate),
+		AvgPower:   u16Int(l.AvgPower),
+		MaxPower:   u16Int(l.MaxPower),
+		AvgCadence: u8Int(l.AvgCadence),
+		AvgSpeedMS: lapSpeed(l.EnhancedAvgSpeed, l.EnhancedAvgSpeedScaled(), l.AvgSpeedScaled()),
+		MaxSpeedMS: lapSpeed(l.EnhancedMaxSpeed, l.EnhancedMaxSpeedScaled(), l.MaxSpeedScaled()),
+		AscentM:    u16Int(l.TotalAscent),
+		DescentM:   u16Int(l.TotalDescent),
+	}
+	if l.LapTrigger != typedef.LapTriggerInvalid {
+		out.Trigger = l.LapTrigger.String()
+	}
+	return out
+}
+
+// lapSpeed prefers the enhanced (uint32) speed field, like record speeds.
+func lapSpeed(enhanced uint32, enhancedScaled, legacyScaled float64) *float64 {
+	if enhanced != basetype.Uint32Invalid {
+		return scaled(enhancedScaled)
+	}
+	return scaled(legacyScaled)
 }
 
 func recordToSample(r *mesgdef.Record) Sample {

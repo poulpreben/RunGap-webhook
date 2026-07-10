@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/poulpreben/rungap-webhook/internal/config"
+	"github.com/poulpreben/rungap-webhook/internal/fitparse"
 	"github.com/poulpreben/rungap-webhook/internal/storage"
 	"github.com/poulpreben/rungap-webhook/internal/store"
 	"github.com/poulpreben/rungap-webhook/internal/webhook"
@@ -56,6 +57,10 @@ func run(log *slog.Logger) error {
 	}
 	log.Info("database ready, schema applied")
 
+	// Activities ingested before lap parsing existed get their segments
+	// extracted from the archived FIT files, without blocking startup.
+	go backfillLaps(ctx, db, st, log)
+
 	h := &webhook.Handler{
 		Passkey:      []byte(cfg.Passkey),
 		HMACRequire:  cfg.HMACRequire,
@@ -96,6 +101,51 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	return nil
+}
+
+// backfillLaps re-parses archived FIT files for activities that predate lap
+// support and stores their laps. Activities whose FIT genuinely contains no
+// laps are re-examined on every start, which is cheap relative to how rare
+// they are.
+func backfillLaps(ctx context.Context, db *store.Store, st storage.Store, log *slog.Logger) {
+	cands, err := db.ActivitiesMissingLaps(ctx)
+	if err != nil {
+		log.Error("lap backfill: list candidates", "err", err)
+		return
+	}
+	if len(cands) == 0 {
+		return
+	}
+	log.Info("lap backfill: starting", "activities", len(cands))
+	var filled, empty, failed int
+	for _, c := range cands {
+		if ctx.Err() != nil {
+			return
+		}
+		fit, err := st.Get(ctx, c.FitURI)
+		if err != nil {
+			log.Warn("lap backfill: read fit", "activity_id", c.ID, "uri", c.FitURI, "err", err)
+			failed++
+			continue
+		}
+		res, err := fitparse.Parse(fit)
+		if err != nil {
+			log.Warn("lap backfill: parse fit", "activity_id", c.ID, "uri", c.FitURI, "err", err)
+			failed++
+			continue
+		}
+		if len(res.Activities) == 0 || len(res.Activities[0].Laps) == 0 {
+			empty++
+			continue
+		}
+		if err := db.InsertLaps(ctx, c.ID, res.Activities[0].Laps); err != nil {
+			log.Warn("lap backfill: insert", "activity_id", c.ID, "err", err)
+			failed++
+			continue
+		}
+		filled++
+	}
+	log.Info("lap backfill: done", "filled", filled, "no_laps", empty, "failed", failed)
 }
 
 func newStorageWithRetry(ctx context.Context, cfg *config.Config, log *slog.Logger) (storage.Store, error) {

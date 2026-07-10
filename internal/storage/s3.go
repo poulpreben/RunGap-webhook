@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"strings"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -53,4 +55,22 @@ func (s *S3) Put(ctx context.Context, key string, data []byte, contentType strin
 		return "", fmt.Errorf("put object %s: %w", key, err)
 	}
 	return fmt.Sprintf("s3://%s/%s", s.bucket, key), nil
+}
+
+// Get reads back a blob by the s3://bucket/key URI Put returned.
+func (s *S3) Get(ctx context.Context, location string) ([]byte, error) {
+	rest, ok := strings.CutPrefix(location, "s3://")
+	if !ok {
+		return nil, fmt.Errorf("not an s3 URI: %q", location)
+	}
+	bucket, key, ok := strings.Cut(rest, "/")
+	if !ok {
+		return nil, fmt.Errorf("malformed s3 URI: %q", location)
+	}
+	obj, err := s.client.GetObject(ctx, bucket, key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("get object %s: %w", location, err)
+	}
+	defer obj.Close()
+	return io.ReadAll(obj)
 }

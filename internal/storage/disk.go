@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Disk stores blobs on the local filesystem rooted at Dir.
@@ -28,4 +29,16 @@ func (d *Disk) Put(_ context.Context, key string, data []byte, _ string) (string
 		return "", fmt.Errorf("write %s: %w", path, err)
 	}
 	return path, nil
+}
+
+// Get reads back a blob by the absolute path Put returned. Rows written by
+// the S3 backend before a migration to disk storage carry s3:// URIs; their
+// keys are resolved against Dir so backfills keep working after the switch.
+func (d *Disk) Get(_ context.Context, location string) ([]byte, error) {
+	if rest, ok := strings.CutPrefix(location, "s3://"); ok {
+		if _, key, ok := strings.Cut(rest, "/"); ok {
+			location = filepath.Join(d.Dir, filepath.FromSlash(key))
+		}
+	}
+	return os.ReadFile(location)
 }

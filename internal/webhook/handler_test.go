@@ -6,11 +6,13 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,6 +22,7 @@ import (
 	"github.com/muktihari/fit/profile/mesgdef"
 	"github.com/muktihari/fit/profile/typedef"
 
+	"github.com/poulpreben/rungap-webhook/internal/storage"
 	"github.com/poulpreben/rungap-webhook/internal/store"
 )
 
@@ -37,6 +40,17 @@ func (m *memStorage) Put(_ context.Context, key string, data []byte, _ string) (
 	defer m.mu.Unlock()
 	m.objs[key] = append([]byte(nil), data...)
 	return "mem://" + key, nil
+}
+
+func (m *memStorage) Get(_ context.Context, location string) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := strings.TrimPrefix(location, "mem://")
+	data, ok := m.objs[key]
+	if !ok {
+		return nil, fmt.Errorf("no object at %s", location)
+	}
+	return data, nil
 }
 
 type memDB struct {
@@ -109,7 +123,7 @@ func sign(key, body []byte) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func newTestHandler(db Ingester, st storagePut) *Handler {
+func newTestHandler(db Ingester, st storage.Store) *Handler {
 	return &Handler{
 		Passkey:      []byte("passkey"),
 		HMACRequire:  true,
@@ -119,11 +133,6 @@ func newTestHandler(db Ingester, st storagePut) *Handler {
 		DB:           db,
 		Log:          slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
-}
-
-// storagePut is the minimal storage surface the handler needs.
-type storagePut = interface {
-	Put(ctx context.Context, key string, data []byte, contentType string) (string, error)
 }
 
 // --- tests ---

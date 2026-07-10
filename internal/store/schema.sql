@@ -84,6 +84,78 @@ SELECT activity_id, hr, sum(dt_s)
 FROM deltas
 GROUP BY activity_id, hr;
 
+-- Watch-recorded segments from FIT Lap messages (auto-laps, manual lap
+-- presses, structured-workout intervals). Maintained by InsertActivity; older
+-- rows are backfilled at webhook startup by re-parsing the archived FIT files.
+CREATE TABLE IF NOT EXISTS activity_laps (
+    activity_id  BIGINT           NOT NULL REFERENCES activities (id) ON DELETE CASCADE,
+    lap          SMALLINT         NOT NULL,   -- 1-based position within the activity
+    start_time   TIMESTAMPTZ,
+    elapsed_s    DOUBLE PRECISION,
+    moving_s     DOUBLE PRECISION,
+    distance_m   DOUBLE PRECISION,
+    calories     INTEGER,
+    avg_hr       SMALLINT,
+    max_hr       SMALLINT,
+    avg_power    INTEGER,
+    max_power    INTEGER,
+    avg_cadence  SMALLINT,
+    avg_speed_ms DOUBLE PRECISION,
+    max_speed_ms DOUBLE PRECISION,
+    ascent_m     INTEGER,
+    descent_m    INTEGER,
+    trigger      TEXT,                        -- manual | distance | time | session_end | ...
+    PRIMARY KEY (activity_id, lap)
+);
+
+-- Even splits computed from the sample stream (default: 1 km). Pace uses
+-- pause-capped wall-clock deltas, so long GPS gaps don't ruin a split.
+-- Each sample lands in the split its cumulative distance falls into; the last
+-- split is usually partial, and per-split pace stays correct because both the
+-- covered distance and elapsed time come from the same sample deltas.
+CREATE OR REPLACE FUNCTION activity_splits(
+    aid     bigint,
+    split_m double precision DEFAULT 1000
+)
+RETURNS TABLE (
+    split       integer,
+    distance_m  double precision,
+    seconds     double precision,
+    pace_s_km   double precision,
+    speed_kmh   double precision,
+    avg_hr      double precision,
+    avg_power   double precision,
+    avg_cadence double precision,
+    ascent_m    double precision
+)
+LANGUAGE sql STABLE AS $fn$
+WITH s AS (
+    SELECT floor(sm.distance_m / split_m)::int AS bucket,
+           sm.hr, sm.power, sm.cadence,
+           LEAST(COALESCE(EXTRACT(EPOCH FROM
+               sm.time - lag(sm.time) OVER w
+           ), 0), 30) AS dt_s,
+           sm.distance_m - lag(sm.distance_m) OVER w AS dd_m,
+           sm.altitude_m - lag(sm.altitude_m) OVER w AS dalt_m
+    FROM samples sm
+    WHERE sm.activity_id = aid AND sm.distance_m IS NOT NULL
+    WINDOW w AS (ORDER BY sm.time)
+)
+SELECT bucket + 1,
+       sum(dd_m),
+       sum(dt_s),
+       1000.0 * sum(dt_s) / NULLIF(sum(dd_m), 0),
+       3.6 * sum(dd_m) / NULLIF(sum(dt_s), 0),
+       avg(hr),
+       avg(power),
+       avg(cadence),
+       sum(GREATEST(dalt_m, 0))
+FROM s
+GROUP BY bucket
+HAVING sum(dd_m) > 0 AND sum(dt_s) > 0
+ORDER BY bucket
+$fn$;
+
 -- Notify listeners (the optional MQTT exporter) whenever a workout lands.
 -- pg_notify delivers at commit, so listeners always see committed data.
 CREATE OR REPLACE FUNCTION notify_activity_ingested() RETURNS trigger

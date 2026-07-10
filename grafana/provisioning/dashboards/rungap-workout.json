@@ -1,0 +1,585 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": true,
+  "graphTooltip": 0,
+  "time": {
+    "from": "now-90d",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "title": "RunGap Workout Detail",
+  "uid": "rungap-workout",
+  "schemaVersion": 39,
+  "version": 1,
+  "links": [
+    {
+      "title": "Fitness Overview",
+      "type": "link",
+      "url": "/d/rungap-overview",
+      "icon": "dashboard",
+      "keepTime": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "activity",
+        "label": "Activity",
+        "type": "query",
+        "datasource": {
+          "type": "postgres",
+          "uid": "rungap-timescaledb"
+        },
+        "refresh": 2,
+        "sort": 0,
+        "query": "SELECT to_char(start_time, 'YYYY-MM-DD HH24:MI') || '  ' || COALESCE(sport,'?') AS __text, id AS __value FROM activities ORDER BY start_time DESC LIMIT 200"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Time",
+      "datasource": {
+        "type": "postgres",
+        "uid": "rungap-timescaledb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "noValue": "-"
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "colorMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT to_char(make_interval(secs => round(COALESCE(a.moving_s, a.elapsed_s))), 'HH24:MI:SS') AS \"Time\" FROM activities a WHERE a.id = $activity"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Distance",
+      "datasource": {
+        "type": "postgres",
+        "uid": "rungap-timescaledb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "noValue": "-"
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "colorMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT round((a.distance_m / 1000.0)::numeric, 2) || ' km' AS \"Distance\" FROM activities a WHERE a.id = $activity"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Calories",
+      "datasource": {
+        "type": "postgres",
+        "uid": "rungap-timescaledb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 8,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "noValue": "-"
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "colorMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT a.calories || ' kcal' AS \"Calories\" FROM activities a WHERE a.id = $activity"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Avg HR",
+      "datasource": {
+        "type": "postgres",
+        "uid": "rungap-timescaledb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 11,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "noValue": "-"
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "colorMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT a.avg_hr || ' bpm' AS \"Avg HR\" FROM activities a WHERE a.id = $activity"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Elevation gain",
+      "datasource": {
+        "type": "postgres",
+        "uid": "rungap-timescaledb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 14,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "noValue": "-"
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "colorMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT a.ascent_m || ' m' AS \"Elevation gain\" FROM activities a WHERE a.id = $activity"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Power",
+      "datasource": {
+        "type": "postgres",
+        "uid": "rungap-timescaledb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 18,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "noValue": "-"
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "colorMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT a.avg_power || ' W' AS \"Avg power\" FROM activities a WHERE a.id = $activity"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Cadence",
+      "datasource": {
+        "type": "postgres",
+        "uid": "rungap-timescaledb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 3,
+        "x": 21,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "noValue": "-"
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/"
+        },
+        "colorMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT a.avg_cadence::text AS \"Avg cadence\" FROM activities a WHERE a.id = $activity"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "geomap",
+      "title": "Route",
+      "description": "GPS track colored by heart rate (green = low, red = high). Blank for indoor workouts.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "rungap-timescaledb"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 10,
+        "x": 0,
+        "y": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-GrYlRd"
+          },
+          "custom": {
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "view": {
+          "id": "fit",
+          "lat": 0,
+          "lon": 0,
+          "zoom": 14
+        },
+        "basemap": {
+          "type": "default",
+          "name": "Basemap"
+        },
+        "layers": [
+          {
+            "type": "route",
+            "name": "Route",
+            "location": {
+              "mode": "coords",
+              "latitude": "lat",
+              "longitude": "lng"
+            },
+            "config": {
+              "style": {
+                "color": {
+                  "field": "hr",
+                  "fixed": "#3987e5"
+                },
+                "lineWidth": 4,
+                "opacity": 1
+              },
+              "arrow": 0
+            },
+            "tooltip": true
+          }
+        ],
+        "controls": {
+          "showZoom": true,
+          "mouseWheelZoom": true,
+          "showAttribution": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT lat, lng, hr FROM samples WHERE activity_id = $activity AND lat IS NOT NULL AND lng IS NOT NULL ORDER BY time"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "trend",
+      "title": "HR / Power / Cadence",
+      "description": "Per-second samples for the selected workout, spanning the activity's own start/end time regardless of the dashboard time range.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "rungap-timescaledb"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 14,
+        "x": 10,
+        "y": 4
+      },
+      "options": {
+        "xField": "Time",
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocal"
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT (EXTRACT(EPOCH FROM time) * 1000)::float8 AS \"Time\", hr AS \"HR (bpm)\", power AS \"Power (W)\", cadence AS \"Cadence (rpm)\" FROM samples WHERE activity_id = $activity ORDER BY time"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Splits (per km)",
+      "description": "Even 1 km splits computed from the sample stream. Pace uses pause-capped elapsed time; the last split is usually partial.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "rungap-timescaledb"
+      },
+      "gridPos": {
+        "h": 12,
+        "w": 12,
+        "x": 0,
+        "y": 14
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "-",
+          "custom": {
+            "align": "auto",
+            "minWidth": 50,
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Avg HR"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-GrYlRd"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "footer": {
+          "show": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT split AS \"Km\", round(distance_m::numeric) AS \"m\", to_char(make_interval(secs => round(seconds)), 'MI:SS') AS \"Time\", to_char(make_interval(secs => round(pace_s_km)), 'MI:SS') AS \"Pace /km\", round(speed_kmh::numeric, 1) AS \"km/h\", round(avg_hr) AS \"Avg HR\", round(avg_power) AS \"Avg W\", round(avg_cadence) AS \"Cad\", round(ascent_m::numeric) AS \"Ascent m\" FROM activity_splits($activity) ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Segments (laps)",
+      "description": "Laps as recorded by the watch: auto-laps, manual lap presses, or structured-workout intervals.",
+      "datasource": {
+        "type": "postgres",
+        "uid": "rungap-timescaledb"
+      },
+      "gridPos": {
+        "h": 12,
+        "w": 12,
+        "x": 12,
+        "y": 14
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "-",
+          "custom": {
+            "align": "auto",
+            "minWidth": 50,
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Avg HR"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-GrYlRd"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "footer": {
+          "show": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT lap AS \"Lap\", trigger AS \"Trigger\", to_char(make_interval(secs => round(COALESCE(moving_s, elapsed_s))), 'HH24:MI:SS') AS \"Time\", round((distance_m / 1000.0)::numeric, 2) AS \"km\", CASE WHEN distance_m > 0 THEN to_char(make_interval(secs => round(COALESCE(moving_s, elapsed_s) / (distance_m / 1000.0))), 'MI:SS') END AS \"Pace /km\", round((3.6 * distance_m / NULLIF(COALESCE(moving_s, elapsed_s), 0))::numeric, 1) AS \"km/h\", avg_hr AS \"Avg HR\", max_hr AS \"Max HR\", avg_power AS \"Avg W\", avg_cadence AS \"Cad\", ascent_m AS \"Ascent m\" FROM activity_laps WHERE activity_id = $activity ORDER BY lap"
+        }
+      ]
+    }
+  ]
+}

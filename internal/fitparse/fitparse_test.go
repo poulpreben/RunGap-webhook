@@ -39,6 +39,20 @@ func buildFIT(t *testing.T) []byte {
 	act.FileId = *fileID
 	act.Sessions = append(act.Sessions, session)
 
+	for i := 0; i < 2; i++ {
+		lap := mesgdef.NewLap(nil).
+			SetStartTime(start.Add(time.Duration(i*1800) * time.Second)).
+			SetTotalElapsedTimeScaled(1800).
+			SetTotalTimerTimeScaled(1770).
+			SetTotalDistanceScaled(15000).
+			SetAvgHeartRate(uint8(140 + i*10)).
+			SetMaxHeartRate(uint8(160 + i*10)).
+			SetAvgPower(uint16(200 + i*20)).
+			SetAvgSpeedScaled(8.33).
+			SetLapTrigger(typedef.LapTriggerDistance)
+		act.Laps = append(act.Laps, lap)
+	}
+
 	for i := 0; i < 5; i++ {
 		rec := mesgdef.NewRecord(nil).
 			SetTimestamp(start.Add(time.Duration(i) * time.Second)).
@@ -104,5 +118,26 @@ func TestParseActivity(t *testing.T) {
 	// Temperature was never set, so it must be null (invalid).
 	if s0.TemperatureC != nil {
 		t.Errorf("sample0 temperature = %v, want nil", s0.TemperatureC)
+	}
+
+	if len(a.Laps) != 2 {
+		t.Fatalf("expected 2 laps, got %d", len(a.Laps))
+	}
+	l1 := a.Laps[1]
+	if l1.AvgHR == nil || *l1.AvgHR != 150 {
+		t.Errorf("lap1 avg hr = %v, want 150", l1.AvgHR)
+	}
+	if l1.DistanceM == nil || *l1.DistanceM < 14999 || *l1.DistanceM > 15001 {
+		t.Errorf("lap1 distance = %v, want ~15000", l1.DistanceM)
+	}
+	if l1.MovingSec == nil || *l1.MovingSec != 1770 {
+		t.Errorf("lap1 moving = %v, want 1770", l1.MovingSec)
+	}
+	if l1.Trigger != "distance" {
+		t.Errorf("lap1 trigger = %q, want distance", l1.Trigger)
+	}
+	// Calories were never set on the lap, so they must be null (invalid).
+	if l1.Calories != nil {
+		t.Errorf("lap1 calories = %v, want nil", l1.Calories)
 	}
 }

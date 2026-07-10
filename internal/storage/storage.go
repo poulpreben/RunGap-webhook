@@ -5,7 +5,9 @@ package storage
 import "context"
 
 // Store persists an opaque blob under key and returns a location string
-// (a filesystem path or an s3:// URI) describing where it landed.
+// (a filesystem path or an s3:// URI) describing where it landed. Get reads a
+// blob back by the location string Put returned.
 type Store interface {
 	Put(ctx context.Context, key string, data []byte, contentType string) (location string, err error)
+	Get(ctx context.Context, location string) ([]byte, error)
 }
