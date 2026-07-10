@@ -642,7 +642,7 @@ $fn$;
 -- InsertActivity via compute_best_efforts(); backfilled below.
 CREATE TABLE IF NOT EXISTS activity_best_efforts (
     activity_id  BIGINT           NOT NULL REFERENCES activities (id) ON DELETE CASCADE,
-    distance_m   INTEGER          NOT NULL,   -- 5000, 10000, 15000, 21097, 42195
+    distance_m   INTEGER          NOT NULL,   -- 400 .. 42195, see compute_best_efforts
     seconds      DOUBLE PRECISION NOT NULL,
     PRIMARY KEY (activity_id, distance_m)
 );
@@ -655,7 +655,7 @@ LANGUAGE plpgsql AS $fn$
 DECLARE
     ts float8[];
     ds float8[];
-    targets int[] := ARRAY[5000, 10000, 15000, 21097, 42195];
+    targets int[] := ARRAY[400, 1000, 1609, 3000, 5000, 10000, 15000, 21097, 42195];
     tgt int;
     n int; j int;
     best float8;
@@ -691,15 +691,16 @@ BEGIN
 END;
 $fn$;
 
--- Backfill activities ingested before best efforts existed. Activities
--- shorter than the smallest target can never qualify and are skipped.
+-- Backfill activities ingested before best efforts existed (or before the
+-- current target list). Keyed on the smallest target: any activity long
+-- enough must have a 400 m row, so adding new distances triggers a recompute.
 DO $$
 DECLARE a record;
 BEGIN
     FOR a IN SELECT act.id FROM activities act
-             WHERE act.distance_m >= 5000
+             WHERE act.distance_m >= 400
                AND NOT EXISTS (SELECT 1 FROM activity_best_efforts e
-                               WHERE e.activity_id = act.id)
+                               WHERE e.activity_id = act.id AND e.distance_m = 400)
     LOOP
         PERFORM compute_best_efforts(a.id);
     END LOOP;

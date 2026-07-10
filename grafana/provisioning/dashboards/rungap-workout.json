@@ -522,8 +522,8 @@
     {
       "id": 11,
       "type": "table",
-      "title": "Segments (laps)",
-      "description": "Laps as recorded by the watch: auto-laps, manual lap presses, or structured-workout intervals.",
+      "title": "Best efforts",
+      "description": "Fastest contiguous stretch of this workout per standard distance (Strava-style). Rank and PB compare against all workouts of the same sport.",
       "datasource": {
         "type": "postgres",
         "uid": "rungap-timescaledb"
@@ -539,7 +539,7 @@
           "noValue": "-",
           "custom": {
             "align": "auto",
-            "minWidth": 50,
+            "minWidth": 60,
             "filterable": false
           }
         },
@@ -547,20 +547,30 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Avg HR"
+              "options": "Rank"
             },
             "properties": [
               {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-text"
-                }
-              },
-              {
-                "id": "color",
-                "value": {
-                  "mode": "continuous-GrYlRd"
-                }
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "\ud83e\udd47 1st",
+                        "index": 0
+                      },
+                      "2": {
+                        "text": "\ud83e\udd48 2nd",
+                        "index": 1
+                      },
+                      "3": {
+                        "text": "\ud83e\udd49 3rd",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
               }
             ]
           }
@@ -577,7 +587,7 @@
           "refId": "A",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT lap AS \"Lap\", trigger AS \"Trigger\", to_char(make_interval(secs => round(COALESCE(moving_s, elapsed_s))), 'HH24:MI:SS') AS \"Time\", round((distance_m / 1000.0)::numeric, 2) AS \"km\", CASE WHEN distance_m > 0 THEN to_char(make_interval(secs => round(COALESCE(moving_s, elapsed_s) / (distance_m / 1000.0))), 'MI:SS') END AS \"Pace /km\", round((3.6 * distance_m / NULLIF(COALESCE(moving_s, elapsed_s), 0))::numeric, 1) AS \"km/h\", avg_hr AS \"Avg HR\", max_hr AS \"Max HR\", avg_power AS \"Avg W\", avg_cadence AS \"Cad\", ascent_m AS \"Ascent m\" FROM activity_laps WHERE activity_id = $activity ORDER BY lap"
+          "rawSql": "SELECT CASE e.distance_m WHEN 400 THEN '400 m' WHEN 1000 THEN '1 km' WHEN 1609 THEN '1 mile' WHEN 3000 THEN '3 km' WHEN 5000 THEN '5 km' WHEN 10000 THEN '10 km' WHEN 15000 THEN '15 km' WHEN 21097 THEN 'Half marathon' WHEN 42195 THEN 'Marathon' END AS \"Distance\", CASE WHEN e.seconds >= 3600 THEN to_char(make_interval(secs => round(e.seconds)), 'HH24:MI:SS') ELSE to_char(make_interval(secs => round(e.seconds)), 'MI:SS') END AS \"Time\", to_char(make_interval(secs => round(e.seconds / (e.distance_m / 1000.0))), 'MI:SS') AS \"Pace /km\", round((3.6 * e.distance_m / e.seconds)::numeric, 1) AS \"km/h\", (SELECT count(*) + 1 FROM activity_best_efforts o JOIN activities oa ON oa.id = o.activity_id WHERE o.distance_m = e.distance_m AND oa.sport = a.sport AND o.seconds < e.seconds) AS \"Rank\", CASE WHEN pb.seconds >= 3600 THEN to_char(make_interval(secs => round(pb.seconds)), 'HH24:MI:SS') ELSE to_char(make_interval(secs => round(pb.seconds)), 'MI:SS') END AS \"PB\", to_char(pb.start_time, 'YYYY-MM-DD') AS \"PB date\" FROM activity_best_efforts e JOIN activities a ON a.id = e.activity_id CROSS JOIN LATERAL (SELECT o.seconds, oa.start_time FROM activity_best_efforts o JOIN activities oa ON oa.id = o.activity_id WHERE o.distance_m = e.distance_m AND oa.sport = a.sport ORDER BY o.seconds LIMIT 1) pb WHERE e.activity_id = $activity ORDER BY e.distance_m"
         }
       ]
     }
