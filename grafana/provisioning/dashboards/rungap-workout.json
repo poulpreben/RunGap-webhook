@@ -322,7 +322,7 @@
           "refId": "A",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT a.avg_cadence::text AS \"Avg cadence\" FROM activities a WHERE a.id = $activity"
+          "rawSql": "SELECT CASE WHEN a.sport IN ('running','walking','hiking') THEN (a.avg_cadence * 2) || ' spm' ELSE a.avg_cadence || ' rpm' END AS \"Avg cadence\" FROM activities a WHERE a.id = $activity"
         }
       ]
     },
@@ -409,7 +409,7 @@
       "id": 9,
       "type": "trend",
       "title": "HR / Power / Cadence",
-      "description": "Per-second samples for the selected workout, spanning the activity's own start/end time regardless of the dashboard time range.",
+      "description": "Per-second samples for the selected workout, spanning the activity's own start/end time regardless of the dashboard time range. Cadence is steps/min for foot sports (2x the per-leg FIT value), rpm otherwise.",
       "datasource": {
         "type": "postgres",
         "uid": "rungap-timescaledb"
@@ -453,7 +453,7 @@
           "refId": "A",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT (EXTRACT(EPOCH FROM time) * 1000)::float8 AS \"Time\", hr AS \"HR (bpm)\", power AS \"Power (W)\", cadence AS \"Cadence (rpm)\" FROM samples WHERE activity_id = $activity ORDER BY time"
+          "rawSql": "SELECT (EXTRACT(EPOCH FROM s.time) * 1000)::float8 AS \"Time\", s.hr AS \"HR (bpm)\", s.power AS \"Power (W)\", CASE WHEN a.sport IN ('running','walking','hiking') THEN s.cadence * 2 ELSE s.cadence END AS \"Cadence\" FROM samples s JOIN activities a ON a.id = s.activity_id WHERE s.activity_id = $activity ORDER BY s.time"
         }
       ]
     },
@@ -515,7 +515,7 @@
           "refId": "A",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT split AS \"Km\", round(distance_m::numeric) AS \"m\", to_char(make_interval(secs => round(seconds)), 'MI:SS') AS \"Time\", to_char(make_interval(secs => round(pace_s_km)), 'MI:SS') AS \"Pace /km\", round(speed_kmh::numeric, 1) AS \"km/h\", round(avg_hr) AS \"Avg HR\", round(avg_power) AS \"Avg W\", round(avg_cadence) AS \"Cad\", round(ascent_m::numeric) AS \"Ascent m\" FROM activity_splits($activity) ORDER BY 1"
+          "rawSql": "SELECT s.split AS \"Km\", round(s.distance_m::numeric) AS \"m\", to_char(make_interval(secs => round(s.seconds)), 'MI:SS') AS \"Time\", to_char(make_interval(secs => round(s.pace_s_km)), 'MI:SS') AS \"Pace /km\", round(s.speed_kmh::numeric, 1) AS \"km/h\", round(s.avg_hr) AS \"Avg HR\", round(s.avg_power) AS \"Avg W\", round(s.avg_cadence * CASE WHEN a.sport IN ('running','walking','hiking') THEN 2 ELSE 1 END) AS \"Cad\", round(s.ascent_m::numeric) AS \"Ascent m\" FROM activity_splits($activity) s CROSS JOIN activities a WHERE a.id = $activity ORDER BY 1"
         }
       ]
     },
