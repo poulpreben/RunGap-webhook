@@ -14,7 +14,20 @@
   "schemaVersion": 39,
   "version": 1,
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "tz",
+        "label": "Display TZ",
+        "type": "textbox",
+        "query": "Europe/Copenhagen",
+        "current": {
+          "text": "Europe/Copenhagen",
+          "value": "Europe/Copenhagen",
+          "selected": true
+        },
+        "options": []
+      }
+    ]
   },
   "panels": [
     {
@@ -159,7 +172,7 @@
           "refId": "A",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(start_time, '1w'), COALESCE(sport,'other') AS metric, sum(distance_m)/1000.0 AS \"km\" FROM activities WHERE $__timeFilter(start_time) GROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT (date_trunc('week', start_time AT TIME ZONE '$tz') AT TIME ZONE '$tz') AS \"time\", COALESCE(sport,'other') AS metric, sum(distance_m)/1000.0 AS \"km\" FROM activities WHERE $__timeFilter(start_time) GROUP BY 1, 2 ORDER BY 1"
         }
       ]
     },
@@ -200,7 +213,7 @@
           "refId": "A",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroupAlias(start_time, '1w'), COALESCE(sport,'other') AS metric, sum(moving_s)/3600.0 AS \"hours\" FROM activities WHERE $__timeFilter(start_time) GROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT (date_trunc('week', start_time AT TIME ZONE '$tz') AT TIME ZONE '$tz') AS \"time\", COALESCE(sport,'other') AS metric, sum(moving_s)/3600.0 AS \"hours\" FROM activities WHERE $__timeFilter(start_time) GROUP BY 1, 2 ORDER BY 1"
         }
       ]
     },

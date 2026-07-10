@@ -34,7 +34,19 @@
         },
         "refresh": 2,
         "sort": 0,
-        "query": "SELECT to_char(start_time, 'YYYY-MM-DD HH24:MI') || '  ' || COALESCE(sport,'?') AS __text, id AS __value FROM activities ORDER BY start_time DESC LIMIT 200"
+        "query": "SELECT to_char(start_time AT TIME ZONE '$tz', 'YYYY-MM-DD HH24:MI') || '  ' || COALESCE(sport,'?') AS __text, id AS __value FROM activities ORDER BY start_time DESC LIMIT 200"
+      },
+      {
+        "name": "tz",
+        "label": "Display TZ",
+        "type": "textbox",
+        "query": "Europe/Copenhagen",
+        "current": {
+          "text": "Europe/Copenhagen",
+          "value": "Europe/Copenhagen",
+          "selected": true
+        },
+        "options": []
       }
     ]
   },
@@ -587,7 +599,7 @@
           "refId": "A",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT CASE e.distance_m WHEN 400 THEN '400 m' WHEN 1000 THEN '1 km' WHEN 1609 THEN '1 mile' WHEN 3000 THEN '3 km' WHEN 5000 THEN '5 km' WHEN 10000 THEN '10 km' WHEN 15000 THEN '15 km' WHEN 21097 THEN 'Half marathon' WHEN 42195 THEN 'Marathon' END AS \"Distance\", CASE WHEN e.seconds >= 3600 THEN to_char(make_interval(secs => round(e.seconds)), 'HH24:MI:SS') ELSE to_char(make_interval(secs => round(e.seconds)), 'MI:SS') END AS \"Time\", to_char(make_interval(secs => round(e.seconds / (e.distance_m / 1000.0))), 'MI:SS') AS \"Pace /km\", round((3.6 * e.distance_m / e.seconds)::numeric, 1) AS \"km/h\", (SELECT count(*) + 1 FROM activity_best_efforts o JOIN activities oa ON oa.id = o.activity_id WHERE o.distance_m = e.distance_m AND oa.sport = a.sport AND o.seconds < e.seconds) AS \"Rank\", CASE WHEN pb.seconds >= 3600 THEN to_char(make_interval(secs => round(pb.seconds)), 'HH24:MI:SS') ELSE to_char(make_interval(secs => round(pb.seconds)), 'MI:SS') END AS \"PB\", to_char(pb.start_time, 'YYYY-MM-DD') AS \"PB date\" FROM activity_best_efforts e JOIN activities a ON a.id = e.activity_id CROSS JOIN LATERAL (SELECT o.seconds, oa.start_time FROM activity_best_efforts o JOIN activities oa ON oa.id = o.activity_id WHERE o.distance_m = e.distance_m AND oa.sport = a.sport ORDER BY o.seconds LIMIT 1) pb WHERE e.activity_id = $activity ORDER BY e.distance_m"
+          "rawSql": "SELECT CASE e.distance_m WHEN 400 THEN '400 m' WHEN 1000 THEN '1 km' WHEN 1609 THEN '1 mile' WHEN 3000 THEN '3 km' WHEN 5000 THEN '5 km' WHEN 10000 THEN '10 km' WHEN 15000 THEN '15 km' WHEN 21097 THEN 'Half marathon' WHEN 42195 THEN 'Marathon' END AS \"Distance\", CASE WHEN e.seconds >= 3600 THEN to_char(make_interval(secs => round(e.seconds)), 'HH24:MI:SS') ELSE to_char(make_interval(secs => round(e.seconds)), 'MI:SS') END AS \"Time\", to_char(make_interval(secs => round(e.seconds / (e.distance_m / 1000.0))), 'MI:SS') AS \"Pace /km\", round((3.6 * e.distance_m / e.seconds)::numeric, 1) AS \"km/h\", (SELECT count(*) + 1 FROM activity_best_efforts o JOIN activities oa ON oa.id = o.activity_id WHERE o.distance_m = e.distance_m AND oa.sport = a.sport AND o.seconds < e.seconds) AS \"Rank\", CASE WHEN pb.seconds >= 3600 THEN to_char(make_interval(secs => round(pb.seconds)), 'HH24:MI:SS') ELSE to_char(make_interval(secs => round(pb.seconds)), 'MI:SS') END AS \"PB\", to_char(pb.start_time AT TIME ZONE '$tz', 'YYYY-MM-DD') AS \"PB date\" FROM activity_best_efforts e JOIN activities a ON a.id = e.activity_id CROSS JOIN LATERAL (SELECT o.seconds, oa.start_time FROM activity_best_efforts o JOIN activities oa ON oa.id = o.activity_id WHERE o.distance_m = e.distance_m AND oa.sport = a.sport ORDER BY o.seconds LIMIT 1) pb WHERE e.activity_id = $activity ORDER BY e.distance_m"
         }
       ]
     }

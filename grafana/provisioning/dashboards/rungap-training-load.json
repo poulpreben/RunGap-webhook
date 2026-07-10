@@ -507,7 +507,7 @@
           "refId": "A",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT day::timestamptz AS \"time\", trimp AS \"Daily TRIMP\", atl AS \"Fatigue (ATL)\", ctl AS \"Fitness (CTL)\" FROM training_load($hr_max::int, $hr_rest::int, '$sex', '$tz') WHERE $__timeFilter(day::timestamptz) ORDER BY day"
+          "rawSql": "SELECT (day::timestamp AT TIME ZONE '$tz') AS \"time\", trimp AS \"Daily TRIMP\", atl AS \"Fatigue (ATL)\", ctl AS \"Fitness (CTL)\" FROM training_load($hr_max::int, $hr_rest::int, '$sex', '$tz') WHERE $__timeFilter(day::timestamp AT TIME ZONE '$tz') ORDER BY day"
         }
       ]
     },
@@ -570,7 +570,7 @@
           "refId": "A",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT day::timestamptz AS \"time\", tsb AS \"Stress Balance (TSB)\" FROM training_load($hr_max::int, $hr_rest::int, '$sex', '$tz') WHERE $__timeFilter(day::timestamptz) ORDER BY day"
+          "rawSql": "SELECT (day::timestamp AT TIME ZONE '$tz') AS \"time\", tsb AS \"Stress Balance (TSB)\" FROM training_load($hr_max::int, $hr_rest::int, '$sex', '$tz') WHERE $__timeFilter(day::timestamp AT TIME ZONE '$tz') ORDER BY day"
         }
       ]
     },
@@ -644,7 +644,7 @@
           "refId": "A",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT day::timestamptz AS \"time\", ac_ratio AS \"Workload Ratio (A:C)\" FROM training_load($hr_max::int, $hr_rest::int, '$sex', '$tz') WHERE $__timeFilter(day::timestamptz) ORDER BY day"
+          "rawSql": "SELECT (day::timestamp AT TIME ZONE '$tz') AS \"time\", ac_ratio AS \"Workload Ratio (A:C)\" FROM training_load($hr_max::int, $hr_rest::int, '$sex', '$tz') WHERE $__timeFilter(day::timestamp AT TIME ZONE '$tz') ORDER BY day"
         }
       ]
     },
@@ -714,7 +714,7 @@
           "refId": "A",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT day::timestamptz AS \"time\", monotony AS \"Monotony\" FROM training_load($hr_max::int, $hr_rest::int, '$sex', '$tz') WHERE $__timeFilter(day::timestamptz) ORDER BY day"
+          "rawSql": "SELECT (day::timestamp AT TIME ZONE '$tz') AS \"time\", monotony AS \"Monotony\" FROM training_load($hr_max::int, $hr_rest::int, '$sex', '$tz') WHERE $__timeFilter(day::timestamp AT TIME ZONE '$tz') ORDER BY day"
         }
       ]
     },
@@ -774,7 +774,7 @@
           "refId": "A",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT day::timestamptz AS \"time\", strain AS \"Training strain\" FROM training_load($hr_max::int, $hr_rest::int, '$sex', '$tz') WHERE $__timeFilter(day::timestamptz) ORDER BY day"
+          "rawSql": "SELECT (day::timestamp AT TIME ZONE '$tz') AS \"time\", strain AS \"Training strain\" FROM training_load($hr_max::int, $hr_rest::int, '$sex', '$tz') WHERE $__timeFilter(day::timestamp AT TIME ZONE '$tz') ORDER BY day"
         }
       ]
     }
