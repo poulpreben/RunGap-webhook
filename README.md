@@ -101,9 +101,15 @@ That brings up three services, with all state in plain host directories under
 
 | Service | URL | Purpose |
 |---------|-----|---------|
-| webhook | http://localhost:8080/webhook | RunGap delivery endpoint |
+| webhook | http://localhost:8080/webhook | RunGap delivery endpoint (public) |
+| admin | http://localhost:8081/admin | settings endpoint (separate port; keep private) |
 | Grafana | http://localhost:3000 | dashboards (admin/admin by default) |
 | TimescaleDB | localhost:5432 | database |
+
+All ports bind to `127.0.0.1` by default (`BIND_ADDR`). The webhook and admin run
+on **separate ports** so the public port can be exposed through a tunnel while
+`/admin` stays on a private network only — see
+**[Exposing the service](#exposing-the-service)**.
 
 Raw deliveries are archived to `./data/raw` by default. To archive to an
 S3-compatible bucket instead, set `STORAGE_BACKEND=s3` and the `S3_*` variables
@@ -115,6 +121,32 @@ Then point RunGap at your endpoint — see **[docs/rungap-setup.md](docs/rungap-
 > Already run Grafana elsewhere? See
 > **[docs/existing-grafana.md](docs/existing-grafana.md)** to point your existing
 > instance at this stack's TimescaleDB instead of using the bundled Grafana.
+
+## Exposing the service
+
+Only `/webhook` needs to face the internet (RunGap posts to it from your phone);
+everything else — `/admin`, Grafana, the database — should stay private. Because
+the webhook and admin run on **separate ports**, this is enforced by *which port
+you expose where*, with no path-based proxy in front:
+
+- **Public — webhook only.** Point your tunnel/reverse proxy at the webhook port
+  (`127.0.0.1:8080`). With a Cloudflare Tunnel, set the Public Hostname's service
+  to `http://localhost:8080`; RunGap then posts to
+  `https://your-host.example.com/webhook`. The admin endpoint isn't on this port,
+  so it can't be reached this way even by guessing the path.
+- **Private — admin + Grafana.** Expose the admin port (`127.0.0.1:8081`) and
+  Grafana (`127.0.0.1:3000`) on a private network only. With Tailscale:
+
+  ```bash
+  tailscale serve --bg --https=443  http://127.0.0.1:3000   # Grafana
+  tailscale serve --bg --https=8443 http://127.0.0.1:8081   # /admin
+  ```
+
+  Use `tailscale serve` (tailnet-only), **not** `tailscale funnel` (public).
+
+`BIND_ADDR` defaults to `127.0.0.1`, so nothing is published beyond loopback
+until you deliberately proxy it. Keep `ADMIN_TOKEN` set regardless — it protects
+`/admin` even from inside the private network.
 
 ## Configuration
 
@@ -128,6 +160,8 @@ All configuration is via environment variables (see `.env.example`):
 | `WEBHOOK_PATH` | `/webhook` | delivery path |
 | `ADMIN_TOKEN` | — | enables the `/admin` settings endpoint; disabled when unset |
 | `ADMIN_PATH` | `/admin` | settings endpoint path |
+| `ADMIN_LISTEN_ADDR` | `:8081` | separate listener for `/admin`, kept off the public webhook port |
+| `BIND_ADDR` | `127.0.0.1` | host interface the published ports bind to (`0.0.0.0` for LAN) |
 | `DATABASE_URL` | — | Postgres/TimescaleDB DSN |
 | `STORAGE_BACKEND` | `disk` | `disk` or `s3` (remote bucket or MinIO via compose-s3.yaml) |
 | `STORAGE_DIR` | `/data/raw` | used when `STORAGE_BACKEND=disk` |
@@ -167,17 +201,18 @@ settings** stored in the `settings` table — a single source of truth read by t
 Grafana dashboards (as auto-populated template variables) and the MQTT exporter.
 Edit them two ways:
 
-- **`/admin`** (always available when `ADMIN_TOKEN` is set): open
-  `http://localhost:8080/admin` in a browser for a form (HTTP Basic — any
+- **`/admin`** (always available when `ADMIN_TOKEN` is set): served on its own
+  port (`:8081` by default, separate from the public webhook) — open
+  `http://localhost:8081/admin` in a browser for a form (HTTP Basic — any
   username, the token as password), or use the JSON API:
 
   ```bash
   # read
-  curl -H "Authorization: Bearer $ADMIN_TOKEN" localhost:8080/admin?format=json
+  curl -H "Authorization: Bearer $ADMIN_TOKEN" localhost:8081/admin?format=json
   # write
   curl -X PUT -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
        -d '{"hr_max":190,"hr_rest":48,"sex":"male","vo2max_correction":1.0,"tz":"Europe/Copenhagen","height_cm":180,"weight_kg":72.5}' \
-       localhost:8080/admin
+       localhost:8081/admin
   ```
 
 - **Home Assistant** (when the `mqtt` profile is enabled): the exporter publishes

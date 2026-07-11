@@ -31,7 +31,9 @@ services:
       timeout: 5s
       retries: 10
     ports:
-      - "${DB_PORT:-5432}:5432"
+      # Loopback-only: Grafana and the webhook reach the DB over the compose
+      # network (db:5432); this host mapping is just for local psql/admin.
+      - "${BIND_ADDR:-127.0.0.1}:${DB_PORT:-5432}:5432"
 
   webhook:
     build:
@@ -47,8 +49,11 @@ services:
       RUNGAP_PASSKEY: ${RUNGAP_PASSKEY:?set RUNGAP_PASSKEY in your .env}
       HMAC_REQUIRE: ${HMAC_REQUIRE:-true}
       # Enables the /admin settings endpoint (disabled when the token is unset).
+      # Admin is served on its own listener (ADMIN_LISTEN_ADDR) so it never
+      # shares a port with the public webhook — see the `ports:` mapping below.
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
       ADMIN_PATH: ${ADMIN_PATH:-/admin}
+      ADMIN_LISTEN_ADDR: ":8081"
       # Athlete parameters: these seed the settings table on the FIRST run only;
       # afterwards they are edited at /admin or via Home Assistant. Soft defaults
       # so an unset HR value simply skips seeding.
@@ -75,7 +80,14 @@ services:
     volumes:
       - ./data/raw:/data/raw
     ports:
-      - "${WEBHOOK_PORT:-8080}:8080"
+      # Public webhook port. Bound to loopback by default: a reverse tunnel
+      # (e.g. Cloudflare) running on the host reaches it via localhost, and it is
+      # never directly exposed on the LAN/tailnet. Set BIND_ADDR=0.0.0.0 to
+      # publish on all interfaces instead.
+      - "${BIND_ADDR:-127.0.0.1}:${WEBHOOK_PORT:-8080}:8080"
+      # Admin port. ALWAYS loopback-only — expose it on a private network with
+      # `tailscale serve http://127.0.0.1:8081`, never through the public tunnel.
+      - "127.0.0.1:${ADMIN_PORT:-8081}:8081"
 
   # Optional Home Assistant integration: publishes the latest training metrics
   # to your MQTT broker with HA discovery, and exposes the athlete settings as
@@ -125,4 +137,6 @@ services:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro,z
       - ./data/grafana:/var/lib/grafana
     ports:
-      - "${GRAFANA_PORT:-3000}:3000"
+      # Loopback-only: expose Grafana privately with `tailscale serve
+      # http://127.0.0.1:3000`. Set BIND_ADDR=0.0.0.0 to publish on the LAN.
+      - "${BIND_ADDR:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000"
