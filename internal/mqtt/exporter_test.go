@@ -47,12 +47,73 @@ func (f *fakeFetcher) FetchMetrics(context.Context, store.AthleteParams) (*store
 	return f.m, f.err
 }
 
+// fakeSettings is an in-memory Settings implementation for exporter tests.
+type fakeSettings struct {
+	mu       sync.Mutex
+	p        store.AthleteParams
+	weightKg *float64
+	weightAt *time.Time
+	getErr   error
+}
+
+func newFakeSettings() *fakeSettings {
+	return &fakeSettings{p: store.AthleteParams{
+		HRMax: 185, HRRest: 50, Sex: "male", Correction: 1.0, TZ: "Europe/Copenhagen",
+	}}
+}
+
+func (f *fakeSettings) GetSettings(context.Context) (store.AthleteParams, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.p, f.getErr
+}
+
+func (f *fakeSettings) UpdateSettings(_ context.Context, p store.AthleteParams) error {
+	if err := store.ValidateAthleteParams(p); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.p = p
+	return nil
+}
+
+func (f *fakeSettings) RecordWeight(_ context.Context, t time.Time, kg float64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.weightKg, f.weightAt = &kg, &t
+	return nil
+}
+
+func (f *fakeSettings) LatestWeight(context.Context) (*float64, *time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.weightKg, f.weightAt, nil
+}
+
 func newTestExporter(fetch MetricsFetcher) (*Exporter, *fakePublisher) {
+	e, pub, _ := newTestExporterWithSettings(fetch, newFakeSettings())
+	return e, pub
+}
+
+func newTestExporterWithSettings(fetch MetricsFetcher, settings Settings) (*Exporter, *fakePublisher, *Exporter) {
 	e := New(Options{BrokerURL: "tcp://unused:1883", Debounce: 20 * time.Millisecond},
-		fetch, slog.Default())
+		fetch, settings, slog.Default())
 	pub := &fakePublisher{}
 	e.pub = pub
-	return e, pub
+	return e, pub, e
+}
+
+// discoveryCount is the number of retained discovery configs published for a
+// snapshot: metric sensors (static + per-sport) + writable config entities + BMI.
+func discoveryCount(m *store.Metrics) int {
+	return len(allSensors(m)) + len(configEntities) + 1
+}
+
+// batchCount is the total retained messages in one publishAll: discovery +
+// availability + metric state groups (5) + the config state document (1).
+func batchCount(m *store.Metrics) int {
+	return discoveryCount(m) + 1 + 5 + 1
 }
 
 func TestPublishAllOrderAndCoverage(t *testing.T) {
@@ -63,8 +124,8 @@ func TestPublishAllOrderAndCoverage(t *testing.T) {
 
 	e.publishAll(context.Background())
 
-	wantSensors := len(staticSensors) + 3
-	wantTotal := wantSensors + 1 + 5 // discovery + availability + 5 state groups
+	wantSensors := discoveryCount(m)
+	wantTotal := batchCount(m) // discovery + availability + 5 metric states + config state
 	if pub.count() != wantTotal {
 		t.Fatalf("published %d messages, want %d", pub.count(), wantTotal)
 	}
@@ -114,7 +175,7 @@ func TestTriggerDebounceCoalesces(t *testing.T) {
 	e.Trigger()
 	time.Sleep(100 * time.Millisecond)
 
-	perBatch := len(staticSensors) + 1 + 5
+	perBatch := batchCount(m)
 	if pub.count() != perBatch {
 		t.Fatalf("published %d messages, want exactly one batch of %d", pub.count(), perBatch)
 	}

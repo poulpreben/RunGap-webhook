@@ -58,6 +58,17 @@ services:
       WEBHOOK_PATH: ${WEBHOOK_PATH:-/webhook}
       RUNGAP_PASSKEY: ${RUNGAP_PASSKEY:?set RUNGAP_PASSKEY in your .env}
       HMAC_REQUIRE: ${HMAC_REQUIRE:-true}
+      # Enables the /admin settings endpoint (disabled when the token is unset).
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      ADMIN_PATH: ${ADMIN_PATH:-/admin}
+      # Athlete parameters seed the settings table on first run only; edited
+      # thereafter at /admin or via Home Assistant.
+      ATHLETE_HR_MAX: ${ATHLETE_HR_MAX:-}
+      ATHLETE_HR_REST: ${ATHLETE_HR_REST:-}
+      ATHLETE_SEX: ${ATHLETE_SEX:-male}
+      VO2MAX_CORRECTION: ${VO2MAX_CORRECTION:-1.0}
+      ATHLETE_TZ: ${ATHLETE_TZ:-Europe/Copenhagen}
+      ATHLETE_HEIGHT_CM: ${ATHLETE_HEIGHT_CM:-}
       DATABASE_URL: postgres://${POSTGRES_USER:-fitness}:${POSTGRES_PASSWORD:-fitness}@db:5432/${POSTGRES_DB:-fitness}?sslmode=disable
       # Raw archival -> MinIO object storage. Set STORAGE_BACKEND=disk to use the
       # mounted volume instead (see .env.example).
@@ -95,11 +106,7 @@ services:
       MQTT_TOPIC_PREFIX: ${MQTT_TOPIC_PREFIX:-rungap}
       MQTT_DISCOVERY_PREFIX: ${MQTT_DISCOVERY_PREFIX:-homeassistant}
       MQTT_PUBLISH_INTERVAL: ${MQTT_PUBLISH_INTERVAL:-1h}
-      ATHLETE_HR_MAX: ${ATHLETE_HR_MAX:-}
-      ATHLETE_HR_REST: ${ATHLETE_HR_REST:-}
-      ATHLETE_SEX: ${ATHLETE_SEX:-male}
-      VO2MAX_CORRECTION: ${VO2MAX_CORRECTION:-1.0}
-      ATHLETE_TZ: ${ATHLETE_TZ:-Europe/Copenhagen}
+      # Athlete parameters come from the settings table, not env (see compose.yaml).
 
   grafana:
     image: grafana/grafana:latest

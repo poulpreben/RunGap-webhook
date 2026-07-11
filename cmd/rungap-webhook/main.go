@@ -61,6 +61,17 @@ func run(log *slog.Logger) error {
 	// extracted from the archived FIT files, without blocking startup.
 	go backfillLaps(ctx, db, st, log)
 
+	// Seed the settings row from ATHLETE_* env on first run only; after any
+	// /admin or Home Assistant edit this is a no-op. A bad seed value must not
+	// brick startup — the placeholder row remains editable via /admin.
+	if cfg.AthleteSeedSet {
+		if err := db.SeedSettingsFromEnv(ctx, cfg.AthleteSeed); err != nil {
+			log.Warn("could not seed settings from env (leaving existing settings)", "err", err)
+		} else {
+			log.Info("settings seeded from env (first run only)")
+		}
+	}
+
 	h := &webhook.Handler{
 		Passkey:      []byte(cfg.Passkey),
 		HMACRequire:  cfg.HMACRequire,
@@ -72,33 +83,69 @@ func run(log *slog.Logger) error {
 		Log:          log,
 	}
 
-	mux := http.NewServeMux()
-	mux.Handle(cfg.WebhookPath, h)
-	mux.HandleFunc(cfg.HealthPath, func(w http.ResponseWriter, r *http.Request) {
-		if err := db.Ping(r.Context()); err != nil {
-			http.Error(w, "db down", http.StatusServiceUnavailable)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
-	})
-
-	srv := &http.Server{
+	// Public listener: the only surface reachable through the internet-facing
+	// tunnel. It serves the webhook plus a health check — the admin endpoint is
+	// deliberately never mounted here.
+	publicMux := http.NewServeMux()
+	publicMux.Handle(cfg.WebhookPath, h)
+	publicMux.HandleFunc(cfg.HealthPath, healthHandler(db))
+	publicSrv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           mux,
+		Handler:           publicMux,
 		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	// Admin listener: bound to a separate port so it can be reached only over a
+	// private network (e.g. Tailscale) while the public tunnel points at the
+	// webhook port alone. Started only when a token is configured, so admin can
+	// never run open — and never shares a listener with the public webhook.
+	var adminSrv *http.Server
+	if cfg.AdminToken != "" {
+		adminMux := http.NewServeMux()
+		adminMux.Handle(cfg.AdminPath, &webhook.AdminHandler{DB: db, Token: cfg.AdminToken, Log: log})
+		adminMux.HandleFunc(cfg.HealthPath, healthHandler(db))
+		adminSrv = &http.Server{
+			Addr:              cfg.AdminListenAddr,
+			Handler:           adminMux,
+			ReadHeaderTimeout: 10 * time.Second,
+		}
 	}
 
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = srv.Shutdown(shutdownCtx)
+		_ = publicSrv.Shutdown(shutdownCtx)
+		if adminSrv != nil {
+			_ = adminSrv.Shutdown(shutdownCtx)
+		}
 	}()
 
+	// The admin listener runs in the background; the public listener blocks. A
+	// failure to bind either port must bring the whole process down.
+	errCh := make(chan error, 1)
+	if adminSrv != nil {
+		log.Info("admin endpoint enabled", "addr", cfg.AdminListenAddr, "path", cfg.AdminPath)
+		go func() {
+			if err := adminSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Error("admin listener failed", "err", err)
+				errCh <- err
+				stop() // trigger graceful shutdown of the public listener
+			}
+		}()
+	} else {
+		log.Info("admin endpoint disabled (ADMIN_TOKEN unset)")
+	}
+
 	log.Info("listening", "addr", cfg.ListenAddr, "webhook", cfg.WebhookPath, "hmac_required", cfg.HMACRequire)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := publicSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
+	}
+
+	select {
+	case err := <-errCh:
+		return err
+	default:
 	}
 	return nil
 }
@@ -146,6 +193,19 @@ func backfillLaps(ctx context.Context, db *store.Store, st storage.Store, log *s
 		filled++
 	}
 	log.Info("lap backfill: done", "filled", filled, "no_laps", empty, "failed", failed)
+}
+
+// healthHandler reports 200 when the database is reachable, 503 otherwise. It is
+// mounted on both listeners so health can be probed from either network.
+func healthHandler(db *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := db.Ping(r.Context()); err != nil {
+			http.Error(w, "db down", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}
 }
 
 func newStorageWithRetry(ctx context.Context, cfg *config.Config, log *slog.Logger) (storage.Store, error) {

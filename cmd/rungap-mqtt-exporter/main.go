@@ -48,6 +48,8 @@ func run(log *slog.Logger) error {
 	defer db.Close()
 	log.Info("database ready")
 
+	// Athlete parameters come from the settings table (fed by /admin and by the
+	// writable Home Assistant entities the exporter publishes), not from env.
 	exp := mqtt.New(mqtt.Options{
 		BrokerURL:       cfg.BrokerURL,
 		Username:        cfg.Username,
@@ -57,14 +59,7 @@ func run(log *slog.Logger) error {
 		TopicPrefix:     cfg.TopicPrefix,
 		DiscoveryPrefix: cfg.DiscoveryPrefix,
 		Interval:        cfg.PublishInterval,
-		Params: store.AthleteParams{
-			HRMax:      cfg.HRMax,
-			HRRest:     cfg.HRRest,
-			Sex:        cfg.Sex,
-			Correction: cfg.Correction,
-			TZ:         cfg.TZ,
-		},
-	}, db, log)
+	}, db, db, log)
 
 	var wg sync.WaitGroup
 	wg.Add(1)

@@ -19,36 +19,63 @@
       {
         "name": "hr_max",
         "label": "Max HR",
-        "type": "textbox",
-        "query": "185",
+        "description": "Loaded from the settings table (edit via the webhook /admin endpoint or Home Assistant). Override here for a one-off what-if.",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
+        "query": "SELECT hr_max FROM settings WHERE id = 1",
+        "definition": "SELECT hr_max FROM settings WHERE id = 1",
+        "refresh": 1,
+        "regex": "",
+        "sort": 0,
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
         "current": {
           "text": "185",
           "value": "185",
-          "selected": true
+          "selected": false
         },
         "options": []
       },
       {
         "name": "correction",
         "label": "Correction factor",
-        "type": "textbox",
-        "query": "1.0",
+        "description": "VO2max calibration, loaded from the settings table (edit via /admin or Home Assistant).",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
+        "query": "SELECT vo2max_correction FROM settings WHERE id = 1",
+        "definition": "SELECT vo2max_correction FROM settings WHERE id = 1",
+        "refresh": 1,
+        "regex": "",
+        "sort": 0,
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
         "current": {
           "text": "1.0",
           "value": "1.0",
-          "selected": true
+          "selected": false
         },
         "options": []
       },
       {
         "name": "tz",
         "label": "Day boundary TZ",
-        "type": "textbox",
-        "query": "Europe/Copenhagen",
+        "description": "Loaded from the settings table (edit via /admin or Home Assistant).",
+        "type": "query",
+        "datasource": { "type": "postgres", "uid": "rungap-timescaledb" },
+        "query": "SELECT tz FROM settings WHERE id = 1",
+        "definition": "SELECT tz FROM settings WHERE id = 1",
+        "refresh": 1,
+        "regex": "",
+        "sort": 0,
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
         "current": {
           "text": "Europe/Copenhagen",
           "value": "Europe/Copenhagen",
-          "selected": true
+          "selected": false
         },
         "options": []
       }
